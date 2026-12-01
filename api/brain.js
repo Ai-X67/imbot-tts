@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.3 — Strict Focus Minute Guard + Balanced Command Guard + 12h Bangla Time + 5-Slot Reminders
+// IMBOT Cloud Engine v3.4 — Final Verified: Daily Reminder Guard + Focus/Timer Unit Guard + Balanced Game Guard + 12h Bangla Time
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -235,7 +235,8 @@ COMMAND TAGS — Put the EXACT tag at the very start of REPLY ONLY when the user
 - [ACT:ALARM:DAILY:HH:MM:DAILY] repeating daily alarm ONLY if user says প্রতিদিন/রোজ/daily.
 - [ACT:ALARM:OFF] cancel all alarms.
 - [ACT:ALARM:DEL:HH:MM] delete a specific alarm time.
-- [ACT:REM:YYYY-MM-DD:HH:MM:SHORT TEXT] set a reminder (24h HH:MM inside tag; SHORT TEXT in clean Banglish/English max 30 chars, e.g. [ACT:REM:${timeInfo.dateStr}:21:00:Oshudh khaoa] রাত ৯টায় ওষুধ খাওয়ার রিমাইন্ডার সেট করেছি।).
+- [ACT:REM:YYYY-MM-DD:HH:MM:SHORT TEXT] one-time reminder (24h HH:MM inside tag; SHORT TEXT in clean Banglish/English max 30 chars, e.g. [ACT:REM:${timeInfo.dateStr}:21:00:Oshudh khaoa] রাত ৯টায় ওষুধ খাওয়ার রিমাইন্ডার সেট করেছি।).
+- [ACT:REM:DAILY:HH:MM:SHORT TEXT] repeating daily reminder ONLY if user says প্রতিদিন/রোজ/daily (e.g. [ACT:REM:DAILY:21:00:Oshudh khaoa] প্রতিদিন রাত ৯টায় ওষুধ খাওয়ার রিমাইন্ডার সেট করেছি।).
 - [ACT:REM:OFF] clear all reminders.
 - [ACT:VOL:UP] / [ACT:VOL:DOWN] / [ACT:VOL:MAX] / [ACT:VOL:LOW] volume control.
 - [ACT:BRIGHT:UP] / [ACT:BRIGHT:DOWN] / [ACT:BRIGHT:MAX] / [ACT:BRIGHT:LOW] / [ACT:BRIGHT:NN] screen brightness (10-100).
@@ -303,6 +304,8 @@ function bnToEnDigits(str) {
   return String(str || '').replace(/[০-৯]/g, (d) => String(bn.indexOf(d)));
 }
 
+const NUM_WORD_PAT = '(\\d+(?:\\.\\d+)?|পঁয়তাল্লিশ|পঁয়তাল্লিশ|পনেরো|পনের|পঁচিশ|পচিশ|চল্লিশ|পঞ্চাশ|তিরিশ|ত্রিশ|অর্ধেক|আড়াই|আড়াই|কুড়ি|কুড়ি|নব্বই|বারো|বার|আধা|দেড়|দেড়|এক|দুই|দু|তিন|চার|পাঁচ|ছয়|ছয়|সাত|আট|নয়|নয়|দশ|বিশ|ষাট|half|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety)';
+
 function parseNumberWordOrDigit(tok) {
   const t = bnToEnDigits(String(tok || '').trim().toLowerCase());
   const num = parseFloat(t);
@@ -335,35 +338,24 @@ function parseNumberWordOrDigit(tok) {
   return Object.prototype.hasOwnProperty.call(map, t) ? map[t] : null;
 }
 
-// ফোকাস মোড মিনিট গার্ড: "এক মিনিট ফোকাস" বললে AI ভুলে 60 বসালেও কোড ঠিক 1 মিনিট করে দেবে
+// ১. ফোকাস মোড মিনিট গার্ড: "এক মিনিট ফোকাস" বললে AI ভুলে 60 বসালেও কোড ঠিক 1 মিনিট করে দেবে
 function fixFocusDurationGuard(reply, heardText) {
-  const mFocus = String(reply || '').match(/\[ACT:FOCUS:(\d+)\]/);
-  if (!mFocus) return reply;
-
+  if (!/\[ACT:FOCUS:\d+\]/.test(String(reply || ''))) return reply;
   const src = bnToEnDigits(String(heardText || '')).toLowerCase();
   if (!src) return reply;
 
-  const numPat = '(\\d+(?:\\.\\d+)?|পঁয়তাল্লিশ|পঁয়তাল্লিশ|পনেরো|পনের|পঁচিশ|পচিশ|চল্লিশ|পঞ্চাশ|তিরিশ|ত্রিশ|অর্ধেক|আড়াই|আড়াই|কুড়ি|কুড়ি|নব্বই|বারো|বার|আধা|দেড়|দেড়|এক|দুই|দু|তিন|চার|পাঁচ|ছয়|ছয়|সাত|আট|নয়|নয়|দশ|বিশ|ষাট|half|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety)';
-
-  const hrMatch = src.match(new RegExp(`${numPat}\\s*(?:ঘণ্টা|ঘণ্টার|ঘন্টা|ঘন্টার|hour|hours|hr|hrs)`));
-  const minMatch = src.match(new RegExp(`${numPat}\\s*(?:মিনিট|মিনিটের|min|mins|minute|minutes)`));
+  const hrMatch  = src.match(new RegExp(`${NUM_WORD_PAT}\\s*(?:ঘণ্টা|ঘণ্টার|ঘন্টা|ঘন্টার|hour|hours|hr|hrs)`));
+  const minMatch = src.match(new RegExp(`${NUM_WORD_PAT}\\s*(?:মিনিট|মিনিটের|min|mins|minute|minutes)`));
 
   let totalMin = 0;
   let found = false;
-
   if (hrMatch) {
     const hVal = parseNumberWordOrDigit(hrMatch[1]);
-    if (hVal !== null) {
-      totalMin += hVal * 60;
-      found = true;
-    }
+    if (hVal !== null) { totalMin += hVal * 60; found = true; }
   }
   if (minMatch) {
     const mVal = parseNumberWordOrDigit(minMatch[1]);
-    if (mVal !== null) {
-      totalMin += mVal;
-      found = true;
-    }
+    if (mVal !== null) { totalMin += mVal; found = true; }
   }
 
   if (found && totalMin > 0) {
@@ -373,10 +365,56 @@ function fixFocusDurationGuard(reply, heardText) {
   return reply;
 }
 
-// ব্যালেন্সড কমান্ড গার্ড: AI যদি ভুল উচ্চারণের কারণে (যেমন "টিকটক টক খেলি") গেম মিস করে তবেই ফিক্স করবে;
-// সাধারণ কথা, প্রশ্ন বা অন্য প্রসঙ্গে কখনোই ভুল করে গেম চালু করবে না।
+// ২. টাইমার সেকেন্ড গার্ড: টাইমারেও ঘণ্টা/মিনিট/সেকেন্ড সবসময় সঠিক সেকেন্ডে কনভার্ট নিশ্চিত করবে
+function fixTimerDurationGuard(reply, heardText) {
+  if (!/\[ACT:TIMER:\d+\]/.test(String(reply || ''))) return reply;
+  const src = bnToEnDigits(String(heardText || '')).toLowerCase();
+  if (!src) return reply;
+
+  const hrMatch  = src.match(new RegExp(`${NUM_WORD_PAT}\\s*(?:ঘণ্টা|ঘণ্টার|ঘন্টা|ঘন্টার|hour|hours|hr|hrs)`));
+  const minMatch = src.match(new RegExp(`${NUM_WORD_PAT}\\s*(?:মিনিট|মিনিটের|min|mins|minute|minutes)`));
+  const secMatch = src.match(new RegExp(`${NUM_WORD_PAT}\\s*(?:সেকেন্ড|সেকেন্ডের|sec|secs|second|seconds)`));
+
+  let totalSec = 0;
+  let found = false;
+  if (hrMatch) {
+    const hVal = parseNumberWordOrDigit(hrMatch[1]);
+    if (hVal !== null) { totalSec += hVal * 3600; found = true; }
+  }
+  if (minMatch) {
+    const mVal = parseNumberWordOrDigit(minMatch[1]);
+    if (mVal !== null) { totalSec += mVal * 60; found = true; }
+  }
+  if (secMatch) {
+    const sVal = parseNumberWordOrDigit(secMatch[1]);
+    if (sVal !== null) { totalSec += sVal; found = true; }
+  }
+
+  if (found && totalSec > 0) {
+    const exactSec = Math.max(1, Math.min(7200, Math.round(totalSec)));
+    return reply.replace(/\[ACT:TIMER:\d+\]/, `[ACT:TIMER:${exactSec}]`);
+  }
+  return reply;
+}
+
+// ৩. ডেইলি রিমাইন্ডার গার্ড: ইউজার "প্রতিদিন/রোজ/daily" বললে AI ভুলে তারিখ বসালেও DAILY করে দেবে
+function fixDailyReminderGuard(reply, heardText) {
+  const r = String(reply || '');
+  const h = String(heardText || '');
+  if (!r.includes('[ACT:REM:')) return r;
+  if (/(প্রতিদিন|রোজ|ডেইলি|daily|every\s*day)/i.test(h)) {
+    return r.replace(/\[ACT:REM:\d{4}-\d{2}-\d{2}:(\d{1,2}:\d{2}:[^\]]+)\]/, '[ACT:REM:DAILY:$1]');
+  }
+  return r;
+}
+
+// ৪. ব্যালেন্সড কমান্ড গার্ড: সাধারণ কথা বা প্রশ্নে কখনোই ভুল করে গেম চালু করবে না
 function enforceBalancedCommandGuard(reply, heardText) {
-  let r = fixFocusDurationGuard(String(reply || '').trim(), heardText);
+  let r = String(reply || '').trim();
+  r = fixFocusDurationGuard(r, heardText);
+  r = fixTimerDurationGuard(r, heardText);
+  r = fixDailyReminderGuard(r, heardText);
+
   const h = String(heardText || '').trim();
   if (!h || r.includes('[ACT:')) return r;
 
@@ -531,7 +569,7 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys) {
         form.append('temperature', '0');
         form.append(
           'prompt',
-          'ইমবট, আল ইমরান, টিকট্যাকটো খেলি, রক পেপার সিজার, ডাইনো গেম, ফ্ল্যাপি গেম, কয়েন টস, গল্প শোনাও, অ্যালার্ম দাও, রিমাইন্ডার দাও, টাইমার, ফোকাস মোড, ভলিউম, ব্রাইটনেস, OLED ব্যানারে লিখো, স্ক্রিনে লেখো, আবহাওয়া, সময় কয়টা বাজে, দাম কত, বাংলাদেশ।'
+          'ইমবট, আল ইমরান, টিকট্যাকটো খেলি, রক পেপার সিজার, ডাইনো গেম, ফ্ল্যাপি গেম, কয়েন টস, গল্প শোনাও, অ্যালার্ম দাও, রিমাইন্ডার দাও, প্রতিদিন, টাইমার, ফোকাস মোড, ভলিউম, ব্রাইটনেস, OLED ব্যানারে লিখো, স্ক্রিনে লেখো, আবহাওয়া, সময় কয়টা বাজে, দাম কত, বাংলাদেশ।'
         );
 
         const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
@@ -726,7 +764,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.3',
+        version: '3.4',
         dhaka_time: timeInfo.full
       })
     );
