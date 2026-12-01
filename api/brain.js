@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.2 — Balanced Command Guard + 12h Bangla Time + Banglish Banner + Custom Focus + 5-Slot Reminders
+// IMBOT Cloud Engine v3.3 — Strict Focus Minute Guard + Balanced Command Guard + 12h Bangla Time + 5-Slot Reminders
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -246,8 +246,8 @@ COMMAND TAGS — Put the EXACT tag at the very start of REPLY ONLY when the user
 - [ACT:GAME:FLAPPY] play/start Flappy Bird (ফ্ল্যাপি / ফ্ল্যাপি বার্ড গেম).
 - [ACT:GAME:COIN] flip/toss a coin (কয়েন টস / টস করো / হেড না টেইল).
 - [ACT:CLOCK] show/tell current time (in 12h Bangla format "${timeInfo.time12Bn}"), [ACT:WEATHER] show/tell weather, [ACT:INTRO] play intro.
-- [ACT:TIMER:SECONDS] start countdown timer in seconds (e.g. 2 min = 120), [ACT:TIMER:OFF] stop timer.
-- [ACT:FOCUS:MINUTES] start custom focus mode for ANY requested minutes (e.g. 10, 25, 40, 60; default 25 if unspecified), [ACT:FOCUS:OFF] stop focus mode.
+- [ACT:TIMER:SECONDS] start countdown timer in SECONDS (e.g. 1 min = [ACT:TIMER:60], 2 min = [ACT:TIMER:120]), [ACT:TIMER:OFF] stop timer.
+- [ACT:FOCUS:MINUTES] start custom focus mode in MINUTES ONLY — NEVER convert minutes to seconds! (e.g. 1 min = [ACT:FOCUS:1], 5 min = [ACT:FOCUS:5], 25 min = [ACT:FOCUS:25], 1 hour = [ACT:FOCUS:60]; default 25 if unspecified), [ACT:FOCUS:OFF] stop focus mode.
 - [ACT:TEXT:BANGLISH OR ENGLISH TEXT] scroll text on OLED screen/banner. CRITICAL: If the user asks to write Bangla words on screen/banner (e.g. "তুমি কেমন আছো এটা স্ক্রিনে লেখো" or "ব্যানারে লিখো শুভ জন্মদিন"), ALWAYS transliterate into clean readable Banglish like [ACT:TEXT:Tumi kemon acho] or [ACT:TEXT:Shubho Jonmodin]. Max 100 ASCII chars, no brackets inside.
 - [ACT:SLEEP] go to sleep.
 
@@ -298,45 +298,113 @@ function parseStructuredOutput(rawText, fallbackHeard, prevMem) {
   return { heard, mem, reply };
 }
 
+function bnToEnDigits(str) {
+  const bn = '০১২৩৪৫৬৭৮৯';
+  return String(str || '').replace(/[০-৯]/g, (d) => String(bn.indexOf(d)));
+}
+
+function parseNumberWordOrDigit(tok) {
+  const t = bnToEnDigits(String(tok || '').trim().toLowerCase());
+  const num = parseFloat(t);
+  if (!Number.isNaN(num)) return num;
+  const map = {
+    'আধা': 0.5, 'অর্ধেক': 0.5, 'half': 0.5,
+    'দেড়': 1.5, 'দেড়': 1.5,
+    'আড়াই': 2.5, 'আড়াই': 2.5,
+    'এক': 1, 'one': 1, 'a': 1,
+    'দুই': 2, 'দু': 2, 'two': 2,
+    'তিন': 3, 'three': 3,
+    'চার': 4, 'four': 4,
+    'পাঁচ': 5, 'five': 5,
+    'ছয়': 6, 'ছয়': 6, 'six': 6,
+    'সাত': 7, 'seven': 7,
+    'আট': 8, 'eight': 8,
+    'নয়': 9, 'নয়': 9, 'nine': 9,
+    'দশ': 10, 'ten': 10,
+    'বারো': 12, 'বার': 12, 'twelve': 12,
+    'পনেরো': 15, 'পনের': 15, 'fifteen': 15,
+    'বিশ': 20, 'কুড়ি': 20, 'কুড়ি': 20, 'twenty': 20,
+    'পঁচিশ': 25, 'পচিশ': 25,
+    'ত্রিশ': 30, 'তিরিশ': 30, 'thirty': 30,
+    'চল্লিশ': 40, 'forty': 40,
+    'পঁয়তাল্লিশ': 45, 'পঁয়তাল্লিশ': 45,
+    'পঞ্চাশ': 50, 'fifty': 50,
+    'ষাট': 60, 'sixty': 60,
+    'নব্বই': 90, 'ninety': 90
+  };
+  return Object.prototype.hasOwnProperty.call(map, t) ? map[t] : null;
+}
+
+// ফোকাস মোড মিনিট গার্ড: "এক মিনিট ফোকাস" বললে AI ভুলে 60 বসালেও কোড ঠিক 1 মিনিট করে দেবে
+function fixFocusDurationGuard(reply, heardText) {
+  const mFocus = String(reply || '').match(/\[ACT:FOCUS:(\d+)\]/);
+  if (!mFocus) return reply;
+
+  const src = bnToEnDigits(String(heardText || '')).toLowerCase();
+  if (!src) return reply;
+
+  const numPat = '(\\d+(?:\\.\\d+)?|পঁয়তাল্লিশ|পঁয়তাল্লিশ|পনেরো|পনের|পঁচিশ|পচিশ|চল্লিশ|পঞ্চাশ|তিরিশ|ত্রিশ|অর্ধেক|আড়াই|আড়াই|কুড়ি|কুড়ি|নব্বই|বারো|বার|আধা|দেড়|দেড়|এক|দুই|দু|তিন|চার|পাঁচ|ছয়|ছয়|সাত|আট|নয়|নয়|দশ|বিশ|ষাট|half|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety)';
+
+  const hrMatch = src.match(new RegExp(`${numPat}\\s*(?:ঘণ্টা|ঘণ্টার|ঘন্টা|ঘন্টার|hour|hours|hr|hrs)`));
+  const minMatch = src.match(new RegExp(`${numPat}\\s*(?:মিনিট|মিনিটের|min|mins|minute|minutes)`));
+
+  let totalMin = 0;
+  let found = false;
+
+  if (hrMatch) {
+    const hVal = parseNumberWordOrDigit(hrMatch[1]);
+    if (hVal !== null) {
+      totalMin += hVal * 60;
+      found = true;
+    }
+  }
+  if (minMatch) {
+    const mVal = parseNumberWordOrDigit(minMatch[1]);
+    if (mVal !== null) {
+      totalMin += mVal;
+      found = true;
+    }
+  }
+
+  if (found && totalMin > 0) {
+    const exactMin = Math.max(1, Math.min(180, Math.round(totalMin)));
+    return reply.replace(/\[ACT:FOCUS:\d+\]/, `[ACT:FOCUS:${exactMin}]`);
+  }
+  return reply;
+}
+
 // ব্যালেন্সড কমান্ড গার্ড: AI যদি ভুল উচ্চারণের কারণে (যেমন "টিকটক টক খেলি") গেম মিস করে তবেই ফিক্স করবে;
 // সাধারণ কথা, প্রশ্ন বা অন্য প্রসঙ্গে কখনোই ভুল করে গেম চালু করবে না।
 function enforceBalancedCommandGuard(reply, heardText) {
-  const r = String(reply || '').trim();
+  let r = fixFocusDurationGuard(String(reply || '').trim(), heardText);
   const h = String(heardText || '').trim();
   if (!h || r.includes('[ACT:')) return r;
 
-  // কোনো সাধারণ প্রশ্ন বা অন্য ফিচারের প্রসঙ্গ থাকলে গেম গার্ড কখনোই ট্রিগার করবে না
   const nonGameContext = /(ভিডিও|অ্যাপ|আইডি|ফলোয়ার|ফলোয়ার|ট্রেন্ড|ভাইরাল|ইতিহাস|দাম|টাকা|কবে|কোথায়|কোথায়|বিলুপ্ত|ব্যানার|স্ক্রিনে\s*লেখ|গল্প|ধাঁধা|video|tiktok\s*app|account|history|price)/i;
   if (nonGameContext.test(h)) return r;
 
   const playVerb = /(খেলব|খেলি|খেলো|খেলতে|খেল|চালু|শুরু|ওপেন|খুলো|খোলো|play|start|open|launch)/i;
 
-  // ১. Tic-Tac-Toe ("টিকট্যাকটো", "টিকটক টো", "টিকটক টক", "কাটাকুটি") + খেলার ক্রিয়া
   if (/(টিক\s*ট্যাক|টিকট্যাক|টিক\s*টক\s*ট[োক]|টিকটক\s*ট[োক]|কাটাকুটি|tic\s*tac)/i.test(h) && playVerb.test(h)) {
     return '[ACT:GAME:TTT] চলো টিকট্যাকটো খেলি!';
   }
 
-  // ২. Rock Paper Scissors + খেলার ক্রিয়া
   if (/(রক\s*পেপার|পাথর\s*কাগজ|rock\s*paper)/i.test(h) && playVerb.test(h)) {
     return '[ACT:GAME:RPS] চলো রক পেপার সিজার খেলি!';
   }
 
-  // ৩. Dino Run (অবশ্যই গেম/খেলার ক্রিয়া থাকতে হবে, সাধারণ ডাইনোসর প্রশ্ন নয়)
   if (/(ডাইনো|ডাইনোসর|dino)/i.test(h) && /(খেলব|খেলি|খেলো|গেম|চালু|শুরু|ওপেন|play|game|start)/i.test(h) && !/(কী|কি|কেন|কিভাবে)/i.test(h)) {
     return '[ACT:GAME:DINO] ডাইনো গেম চালু করছি!';
   }
 
-  // ৪. Flappy Bird + খেলার ক্রিয়া
   if (/(ফ্ল্যাপি|flappy)/i.test(h) && playVerb.test(h)) {
     return '[ACT:GAME:FLAPPY] ফ্ল্যাপি গেম চালু করছি!';
   }
 
-  // ৫. Coin Toss (স্পষ্ট টস করার নির্দেশ)
   if (/(কয়েন\s*টস|কয়েন\s*টস|টস\s*কর|coin\s*toss|flip\s*a?\s*coin|হেড\s*(না|অর|or)\s*টেইল)/i.test(h) && !/(কী|কি|কেন|কত)/i.test(h)) {
     return '[ACT:GAME:COIN] কয়েন টস করছি!';
   }
 
-  // ৬. Games Hub (শুধু সরাসরি খেলতে বা মেনু খুলতে বললে—"কী কী গেম আছে" বললে নয়)
   if (/(গেম\s*মেনু|গেমস\s*মেনু|গেম\s*খেল|গেমস\s*খেল|গেম\s*চালু|গেমস\s*চালু|গেম\s*ওপেন|open\s*games|play\s*a?\s*game)/i.test(h) &&
       !/(কোন|কী|কি|কয়টা|কয়টা|আছে|নাম)/i.test(h)) {
     return '[ACT:GAMES] গেমস মেনু খুলে দিচ্ছি!';
@@ -361,7 +429,6 @@ function needsBackupSearch(text, historyText, rollingMem) {
   return false;
 }
 
-// ১. প্রাইমারি ইঞ্জিন: Gemini Native Audio / Text + স্মার্ট 429 হ্যান্ডলিং
 async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, trySearchFirst) {
   const gem429 = [];
   const models = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
@@ -449,7 +516,6 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
   return { rawText: '', gemIdx: -1, gem429, searchSource: 'none', lastErr };
 }
 
-// ২. ব্যাকআপ STT: Groq Whisper
 async function transcribeWithGroq(cleanWavBuf, groqKeys) {
   const groq429 = [];
   const models = ['whisper-large-v3', 'whisper-large-v3-turbo'];
@@ -660,7 +726,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.2',
+        version: '3.3',
         dhaka_time: timeInfo.full
       })
     );
