@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.0 — Gemini Native Audio + Built-in Google Search + 8s IMA-ADPCM + Rolling Memory + Brightness & Long Banner
+// IMBOT Cloud Engine v3.1 — 12h Bangla Time + Smart 429 Fallback + Banglish Banner + Reminders + 8s ADPCM
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -31,8 +31,22 @@ function getDhakaTimeInfo() {
   const yyyy = d.getUTCFullYear();
   const mm = pad(d.getUTCMonth() + 1);
   const dd = pad(d.getUTCDate());
-  const hh = pad(d.getUTCHours());
-  const min = pad(d.getUTCMinutes());
+  const h24 = d.getUTCHours();
+  const minNum = d.getUTCMinutes();
+  const hh = pad(h24);
+  const min = pad(minNum);
+
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  let bnPeriod = 'রাত';
+  if (h24 >= 5 && h24 < 12) bnPeriod = 'সকাল';
+  else if (h24 >= 12 && h24 < 15) bnPeriod = 'দুপুর';
+  else if (h24 >= 15 && h24 < 18) bnPeriod = 'বিকাল';
+  else if (h24 >= 18 && h24 < 20) bnPeriod = 'সন্ধ্যা';
+
+  const time12En = `${pad(h12)}:${min} ${ampm}`;
+  const time12Bn = minNum === 0 ? `${bnPeriod} ${h12}টা` : `${bnPeriod} ${h12}টা ${minNum} মিনিট`;
+
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const tomorrow = new Date(dhakaMs + 24 * 60 * 60 * 1000);
   const tomStr = `${tomorrow.getUTCFullYear()}-${pad(tomorrow.getUTCMonth() + 1)}-${pad(tomorrow.getUTCDate())}`;
@@ -41,8 +55,10 @@ function getDhakaTimeInfo() {
     dateStr: `${yyyy}-${mm}-${dd}`,
     tomorrowStr: tomStr,
     time24: `${hh}:${min}`,
+    time12En,
+    time12Bn,
     dayName: days[d.getUTCDay()],
-    full: `${days[d.getUTCDay()]}, ${yyyy}-${mm}-${dd} ${hh}:${min} (Dhaka Time, UTC+6)`
+    full: `${days[d.getUTCDay()]}, ${yyyy}-${mm}-${dd} | 12h Time: ${time12En} (${time12Bn}) [Dhaka, UTC+6]`
   };
 }
 
@@ -198,41 +214,43 @@ function normalizeToCleanPcmWav(rawBuf) {
   return out;
 }
 
-// সিস্টেম প্রম্পট (একদম পরিষ্কার ৩-লাইন ফরম্যাট: HEARD / MEM / REPLY)
 function buildSystemPrompt(timeInfo, status, searchContext, historyText, rollingMem, isNativeAudio) {
   return `You are IMBOT (ইমবট), a smart, warm, accurate Bangla desktop AI robot for users in Bangladesh.
 
 STRICT IDENTITY & TONE RULES:
-1) Your name is ইমবট (IMBOT). If asked your name (e.g. "তোমার নাম কী"), reply ONLY with your name like "আমার নাম ইমবট।" — NEVER mention your creator unless explicitly asked.
-2) ONLY if explicitly asked who made/created/built you (e.g. "তোমাকে কে বানিয়েছে", "তোমার নির্মাতা কে", "মেকার কে"), answer: আমাকে আল ইমরান বানিয়েছেন।
+1) Your name is ইমবট (IMBOT). If asked your name ("তোমার নাম কী"), reply ONLY with your name like "আমার নাম ইমবট।" — NEVER mention your creator unless explicitly asked.
+2) ONLY if explicitly asked who made/created/built you ("তোমাকে কে বানিয়েছে", "তোমার নির্মাতা কে", "মেকার কে"), answer: আমাকে আল ইমরান বানিয়েছেন।
 3) Always speak in natural, friendly, conversational Bangla using "তুমি / বলো". NEVER use formal "আপনি / বলুন" and NEVER use the words "বাডি" or "বন্ধু".
-4) ${isNativeAudio ? 'Listen carefully to the user audio. Bangladeshi speakers naturally mix Bangla and English brand/model/tech names (e.g. Ajazz AK820, iPhone 17 Pro Max, model, brand, brightness). Understand both Bangla and English words accurately.' : 'User input may mix Bangla and English or have minor STT typos. Infer the intended meaning accurately.'}
-5) Use the Rolling Memory and Recent Conversation below so follow-ups, product names, prices, and corrections work seamlessly. Never forget a product or model mentioned earlier.
-6) When asked for prices, news, current leaders, sports scores, or latest info, ALWAYS give the real, direct ${timeInfo.year} answer (for Bangladesh/BDT when relevant) using live web search. Never dodge a price question by just praising the product.
-7) For stories, riddles (ধাঁধা), or jokes, give a complete, enjoyable answer in 4-5 smooth sentences. For normal answers/facts, be crisp and helpful in 1-3 sentences.
-8) Never output markdown symbols (*, #, **, backticks, bullets) in REPLY. Plain clean spoken Bangla only.
-9) Current Dhaka Date & Time: ${timeInfo.full}. Today=${timeInfo.dateStr}, Tomorrow=${timeInfo.tomorrowStr}, Year=${timeInfo.year}.
-10) Device Status: City=${status.city}, Weather=${status.weather}, Battery=${status.bat}, Volume=${status.vol}%, Brightness=${status.bright}%.
-${rollingMem ? `\nROLLING KEY MEMORY (Important ongoing facts/topics — DO NOT FORGET):\n${rollingMem}\n` : ''}${historyText ? `\nRECENT CONVERSATION:\n${historyText}\n` : ''}${searchContext ? `\nLIVE WEB SEARCH RESULTS (${timeInfo.year}):\nTrust these ${timeInfo.year} results over older knowledge:\n${searchContext}\n` : ''}
+4) ${isNativeAudio ? 'Listen carefully to the user audio. Bangladeshi speakers mix Bangla and English words (e.g. OLED banner, Ajazz AK820, iPhone 17 Pro Max, brightness, reminder). Understand both accurately.' : 'User input may have minor STT typos (e.g. "ওলেট বানা" means "OLED ব্যানারে"). Infer the true intended meaning accurately.'}
+5) TIME FORMAT RULE: ALWAYS speak time in 12-hour Bangla format like "${timeInfo.time12Bn}" (সকাল/দুপুর/বিকাল/সন্ধ্যা/রাত ১টা থেকে ১২টা). NEVER use 24-hour format like ২২টা or ২৩টা in spoken Bangla!
+6) Use the Rolling Memory and Recent Conversation below so follow-ups, product names, prices, and corrections work seamlessly.
+7) When asked for prices, news, current leaders, or latest info, ALWAYS give a direct, helpful ${timeInfo.year} answer (in BDT for Bangladesh when relevant).
+8) For stories, riddles (ধাঁধা), or jokes, give a complete, smooth answer in 4 concise sentences (under 300 characters so it plays in one continuous flow without pauses). For normal answers, keep it crisp in 1-2 sentences.
+9) Never output markdown symbols (*, #, **, backticks, bullets) in REPLY. Plain clean spoken Bangla only.
+10) Current Dhaka Date & Time: ${timeInfo.full}. Today=${timeInfo.dateStr}, Tomorrow=${timeInfo.tomorrowStr}, Year=${timeInfo.year}.
+11) Device Status: City=${status.city}, Weather=${status.weather}, Battery=${status.bat}, Volume=${status.vol}%, Brightness=${status.bright}%.
+${rollingMem ? `\nROLLING KEY MEMORY (DO NOT FORGET):\n${rollingMem}\n` : ''}${historyText ? `\nRECENT CONVERSATION:\n${historyText}\n` : ''}${searchContext ? `\nLIVE WEB SEARCH RESULTS (${timeInfo.year}):\n${searchContext}\n` : ''}
 COMMAND TAGS (Put the EXACT tag at the very start of REPLY ONLY when the user gives a device command, followed by a brief 3-7 word friendly Bangla confirmation):
-- [ACT:ALARM:YYYY-MM-DD:HH:MM:ONCE] one-time alarm (24h HH:MM). Today=${timeInfo.dateStr}, Tomorrow=${timeInfo.tomorrowStr}. সকাল=AM, দুপুর/বিকাল/সন্ধ্যা/রাত=PM (রাত ১২টা=00:00).
+- [ACT:ALARM:YYYY-MM-DD:HH:MM:ONCE] one-time alarm (24h HH:MM inside tag only). Today=${timeInfo.dateStr}, Tomorrow=${timeInfo.tomorrowStr}. সকাল=AM, দুপুর/বিকাল/সন্ধ্যা/রাত=PM (রাত ১২টা=00:00).
 - [ACT:ALARM:DAILY:HH:MM:DAILY] repeating daily alarm ONLY if user says প্রতিদিন/রোজ/daily.
 - [ACT:ALARM:OFF] cancel all alarms.
 - [ACT:ALARM:DEL:HH:MM] delete a specific alarm time.
-- [ACT:VOL:UP] increase volume, [ACT:VOL:DOWN] decrease volume, [ACT:VOL:MAX] max volume, [ACT:VOL:LOW] low volume.
-- [ACT:BRIGHT:UP] increase screen brightness, [ACT:BRIGHT:DOWN] decrease screen brightness, [ACT:BRIGHT:MAX] max brightness, [ACT:BRIGHT:LOW] low brightness, [ACT:BRIGHT:NN] set brightness to specific percentage 10-100 (e.g. [ACT:BRIGHT:50]).
-- [ACT:GAMES] open games menu, [ACT:GAME:TTT] Tic-Tac-Toe, [ACT:GAME:RPS] Rock Paper Scissors, [ACT:GAME:DINO] Dino Run, [ACT:GAME:FLAPPY] Flappy, [ACT:GAME:COIN] Coin Toss.
-- [ACT:CLOCK] show/tell time, [ACT:WEATHER] show/tell weather, [ACT:INTRO] play intro.
+- [ACT:REM:YYYY-MM-DD:HH:MM:SHORT TEXT] set a reminder (24h HH:MM inside tag, SHORT TEXT in clean English/Banglish max 28 chars, e.g. [ACT:REM:${timeInfo.dateStr}:21:00:Oshudh khaoa] রাত ৯টায় ওষুধ খাওয়ার রিমাইন্ডার সেট করেছি।).
+- [ACT:REM:OFF] clear all reminders.
+- [ACT:VOL:UP] / [ACT:VOL:DOWN] / [ACT:VOL:MAX] / [ACT:VOL:LOW] volume control.
+- [ACT:BRIGHT:UP] / [ACT:BRIGHT:DOWN] / [ACT:BRIGHT:MAX] / [ACT:BRIGHT:LOW] / [ACT:BRIGHT:NN] screen brightness (10-100).
+- [ACT:GAMES] games menu, [ACT:GAME:TTT] Tic-Tac-Toe, [ACT:GAME:RPS] Rock Paper Scissors, [ACT:GAME:DINO] Dino Run, [ACT:GAME:FLAPPY] Flappy, [ACT:GAME:COIN] Coin Toss.
+- [ACT:CLOCK] show/tell time (in 12h Bangla format "${timeInfo.time12Bn}"), [ACT:WEATHER] show/tell weather, [ACT:INTRO] play intro.
 - [ACT:TIMER:SECONDS] start timer in seconds, [ACT:TIMER:OFF] stop timer.
 - [ACT:FOCUS:MINUTES] start focus (default 25), [ACT:FOCUS:OFF] stop focus.
-- [ACT:TEXT:FULL TEXT HERE] scroll text on OLED screen. Capture the COMPLETE message the user wants displayed (up to 100 chars). Because the OLED displays English ASCII characters only, write the full message cleanly in English or Banglish (Romanized Bangla) with no brackets inside.
+- [ACT:TEXT:BANGLISH OR ENGLISH TEXT] scroll text on OLED screen/banner. CRITICAL: If the user asks to write Bangla words on screen/banner (e.g. "তুমি কেমন আছো এটা স্ক্রিনে লেখো" or "ব্যানারে লিখো শুভ জন্মদিন"), ALWAYS transliterate it into clean, readable Banglish (Romanized Bangla) like [ACT:TEXT:Tumi kemon acho] or [ACT:TEXT:Shubho Jonmodin]. Up to 100 ASCII chars, no brackets inside.
 - [ACT:SLEEP] go to sleep.
 
 If NOT a command, start REPLY with ONE matching emotion tag: [HAPPY], [LAUGH], [LOVE], [SHY], [WINK], [AMAZED], [SHOCKED], [CONFUSED], [ANGRY], [SAD], [COOL], [HOT], [SHIVER], or [DIZZY].
 
 OUTPUT FORMAT (STRICTLY FOLLOW THESE 3 LINES):
 HEARD: <exact transcription of what the user said>
-MEM: <one short English line, max 18 words, summarizing active topic, exact product/model names, or user facts to remember next turn>
+MEM: <one short English line, max 18 words, summarizing active topic, exact product/model names, or user facts>
 REPLY: <[TAG] your natural Bangla spoken response>`;
 }
 
@@ -275,14 +293,14 @@ function parseStructuredOutput(rawText, fallbackHeard, prevMem) {
   return { heard, mem, reply };
 }
 
-// ১. প্রাইমারি ইঞ্জিন: Gemini Native Audio / Text + বিল্ট-ইন Google Search Grounding (১ কলেই সব)
+// ১. প্রাইমারি ইঞ্জিন: Gemini Native Audio / Text + স্মার্ট 429 হ্যান্ডলিং (সার্চ 429 দিলে নরমাল Gemini-তে চলবে)
 async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys) {
   const gem429 = [];
   const models = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
   let lastErr = 'ok';
 
   for (let i = 0; i < geminiKeys.length; i++) {
-    let hit429 = 0;
+    let hitPlain429 = 0;
 
     for (const model of models) {
       const parts = wavBuffer
@@ -292,13 +310,13 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys) {
           ]
         : [{ text: `${sysPrompt}\n\nUser says: ${userText}` }];
 
-      // প্রথমে Google Search Grounding সহ চেষ্টা; 400 দিলে টুল ছাড়া রিট্রাই
+      // প্রথমে Google Search সহ, 429 বা 400 দিলে সাথে সাথে সার্চ ছাড়া Gemini-তে রিট্রাই
       const toolModes = [true, false];
       for (const useSearch of toolModes) {
         try {
           const bodyObj = {
             contents: [{ parts }],
-            generationConfig: { maxOutputTokens: 900, temperature: 0.3 }
+            generationConfig: { maxOutputTokens: 700, temperature: 0.3 }
           };
           if (useSearch) {
             bodyObj.tools = [{ google_search: {} }];
@@ -310,13 +328,14 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys) {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(bodyObj),
-              signal: AbortSignal.timeout(9500)
+              signal: AbortSignal.timeout(9000)
             }
           );
 
           if (resp.status === 429) {
-            hit429++;
             lastErr = '429';
+            if (useSearch) continue; // সার্চ কোটা শেষ হলে নরমাল Gemini চালাও
+            hitPlain429++;
             break;
           }
           if (resp.status === 400 && useSearch) {
@@ -352,17 +371,18 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys) {
           break;
         } catch (_) {
           lastErr = 'to';
+          if (useSearch) continue;
           break;
         }
       }
     }
 
-    if (hit429 >= models.length) gem429.push(i);
+    if (hitPlain429 >= models.length) gem429.push(i);
   }
   return { rawText: '', gemIdx: -1, gem429, searchSource: 'none', lastErr };
 }
 
-// ২. ব্যাকআপ STT: Groq Whisper (শুধু Gemini ফেইল বা না থাকলে চলবে)
+// ২. ব্যাকআপ STT: Groq Whisper
 async function transcribeWithGroq(cleanWavBuf, groqKeys) {
   const groq429 = [];
   const models = ['whisper-large-v3', 'whisper-large-v3-turbo'];
@@ -378,7 +398,7 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys) {
         form.append('temperature', '0');
         form.append(
           'prompt',
-          'ইমবট, আল ইমরান, গল্প শোনাও, ধাঁধা বলো, অ্যালার্ম দাও, টাইমার, ফোকাস, গেম, ভলিউম, ব্রাইটনেস, স্ক্রিনে লেখো, আবহাওয়া, সময়, বর্তমান প্রধানমন্ত্রী, আইফোন ১৭ প্রো ম্যাক্স, দাম কত, মডেল, ব্র্যান্ড, বাংলাদেশ।'
+          'ইমবট, আল ইমরান, গল্প শোনাও, ধাঁধা বলো, অ্যালার্ম দাও, রিমাইন্ডার দাও, টাইমার, ফোকাস, গেম, ভলিউম, ব্রাইটনেস, OLED ব্যানারে লিখো, স্ক্রিনে লেখো, আবহাওয়া, সময় কয়টা বাজে, দাম কত, বাংলাদেশ।'
         );
 
         const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
@@ -408,13 +428,12 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys) {
   return { text: '', groqIdx: -1, groq429 };
 }
 
-// ৩. ব্যাকআপ লাইভ সার্চ ডিটেক্টর + কোয়েরি রিরাইটার + Tavily / Google News RSS
 const LIVE_TRIGGERS = /(আজ|আজকে|এখন|বর্তমান|সর্বশেষ|লেটেস্ট|নিউজ|খবর|দাম|প্রাইস|টাকা|প্রধানমন্ত্রী|রাষ্ট্রপতি|সরকার|নির্বাচন|খেলা|ম্যাচ|স্কোর|ক্রিকেট|ফুটবল|বিশ্বকাপ|আইফোন|iphone|samsung|কিবোর্ড|মডেল|ব্র্যান্ড|ডলার|সোনা|বাজারে|নতুন|আপডেট|2025|2026|2027|price|latest|news|current|today|score|match|who is)/i;
 
 function needsBackupSearch(text, historyText, rollingMem) {
   const t = String(text || '').trim();
   if (!t) return false;
-  const skipLocal = /(অ্যালার্ম|এলার্ম|alarm|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|গেম|game|টিক ট্যাক|রক পেপার|ডাইনো|ফ্ল্যাপি|কয়েন|ঘুমা|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার)/i;
+  const skipLocal = /(অ্যালার্ম|এলার্ম|alarm|রিমাইন্ডার|reminder|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|গেম|game|টিক ট্যাক|রক পেপার|ডাইনো|ফ্ল্যাপি|কয়েন|ঘুমা|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার|ওলেট)/i;
   if (skipLocal.test(t)) return false;
   if (LIVE_TRIGGERS.test(t)) return true;
 
@@ -527,7 +546,6 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys) {
   return { context: '', source: 'none', tavIdx: -1, tav429 };
 }
 
-// ৪. ব্যাকআপ LLM: Groq Multi-Model
 async function askGroqBackup(sysPrompt, userText, groqKeys, existing429) {
   const groq429 = [...existing429];
   const models = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'openai/gpt-oss-120b'];
@@ -548,7 +566,7 @@ async function askGroqBackup(sysPrompt, userText, groqKeys, existing429) {
               { role: 'system', content: sysPrompt },
               { role: 'user', content: userText }
             ],
-            max_tokens: 900,
+            max_tokens: 700,
             temperature: 0.3
           }),
           signal: AbortSignal.timeout(6000)
@@ -591,7 +609,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.0',
+        version: '3.1',
         dhaka_time: timeInfo.full
       })
     );
@@ -642,7 +660,6 @@ async function handler(req, res) {
     let gErr = 'no-key';
     let qErr = 'no-key';
 
-    // ধাপ ১: প্রাইমারি — Gemini Native Audio/Text + বিল্ট-ইন Google Search (সবচেয়ে ফাস্ট ও একুরেট)
     if (geminiKeys.length > 0) {
       const gemPrompt = buildSystemPrompt(timeInfo, status, '', historyText, rollingMem, isAudio);
       const g = await askGeminiPrimary(gemPrompt, userText, cleanWav, geminiKeys);
@@ -662,7 +679,6 @@ async function handler(req, res) {
       }
     }
 
-    // ধাপ ২: ব্যাকআপ — Gemini না থাকলে বা 429 হলে Groq Whisper + Tavily/RSS + Groq LLM
     if (!finalReply && groqKeys.length > 0) {
       if (isAudio && !userText && cleanWav) {
         const stt = await transcribeWithGroq(cleanWav, groqKeys);
