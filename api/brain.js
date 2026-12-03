@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.4 — Final Verified: Daily Reminder Guard + Focus/Timer Unit Guard + Balanced Game Guard + 12h Bangla Time
+// IMBOT Cloud Engine v3.5 — Final Launch Build: Good Night Sleep Guard + Daily Reminder + Focus/Timer Guard
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -221,7 +221,7 @@ STRICT IDENTITY & TONE RULES:
 1) Your name is ইমবট (IMBOT). If asked your name ("তোমার নাম কী"), reply ONLY with your name like "আমার নাম ইমবট।" — NEVER mention your creator unless explicitly asked.
 2) ONLY if explicitly asked who made/created/built you ("তোমাকে কে বানিয়েছে", "তোমার নির্মাতা কে", "মেকার কে"), answer: আমাকে আল ইমরান বানিয়েছেন।
 3) Always speak in natural, friendly, conversational Bangla using "তুমি / বলো". NEVER use formal "আপনি / বলুন" and NEVER use the words "বাডি" or "বন্ধু".
-4) ${isNativeAudio ? 'Listen carefully to the user audio. Bangladeshi speakers mix Bangla and English words (e.g. Tic-Tac-Toe / টিকট্যাকটো / টিকটক টো, OLED banner, Ajazz AK820, iPhone 17 Pro Max, brightness, reminder, focus mode). Understand both accurately.' : 'User input may have minor STT typos (e.g. "ওলেট বানা" = "OLED ব্যানারে", "টিকটক টক খেলি" = "টিকট্যাকটো খেলি"). Infer the true intended meaning accurately.'}
+4) ${isNativeAudio ? 'Listen carefully to the user audio. Bangladeshi speakers mix Bangla and English words (e.g. Tic-Tac-Toe / টিকট্যাকটো / টিকটক টো, OLED banner, Ajazz AK820, iPhone 17 Pro Max, brightness, reminder, focus mode, good night). Understand both accurately.' : 'User input may have minor STT typos (e.g. "ওলেট বানা" = "OLED ব্যানারে", "টিকটক টক খেলি" = "টিকট্যাকটো খেলি"). Infer the true intended meaning accurately.'}
 5) TIME FORMAT RULE: ALWAYS speak time in 12-hour Bangla format like "${timeInfo.time12Bn}" (সকাল/দুপুর/বিকাল/সন্ধ্যা/রাত ১টা থেকে ১২টা). NEVER use 24-hour format like ২২টা or ২৩টা in spoken Bangla!
 6) Use Rolling Memory and Recent Conversation below so follow-ups, product names, prices, and corrections work seamlessly.
 7) When asked for prices, news, current leaders, or latest info, ALWAYS give a direct, helpful ${timeInfo.year} answer (in BDT for Bangladesh when relevant).
@@ -250,7 +250,7 @@ COMMAND TAGS — Put the EXACT tag at the very start of REPLY ONLY when the user
 - [ACT:TIMER:SECONDS] start countdown timer in SECONDS (e.g. 1 min = [ACT:TIMER:60], 2 min = [ACT:TIMER:120]), [ACT:TIMER:OFF] stop timer.
 - [ACT:FOCUS:MINUTES] start custom focus mode in MINUTES ONLY — NEVER convert minutes to seconds! (e.g. 1 min = [ACT:FOCUS:1], 5 min = [ACT:FOCUS:5], 25 min = [ACT:FOCUS:25], 1 hour = [ACT:FOCUS:60]; default 25 if unspecified), [ACT:FOCUS:OFF] stop focus mode.
 - [ACT:TEXT:BANGLISH OR ENGLISH TEXT] scroll text on OLED screen/banner. CRITICAL: If the user asks to write Bangla words on screen/banner (e.g. "তুমি কেমন আছো এটা স্ক্রিনে লেখো" or "ব্যানারে লিখো শুভ জন্মদিন"), ALWAYS transliterate into clean readable Banglish like [ACT:TEXT:Tumi kemon acho] or [ACT:TEXT:Shubho Jonmodin]. Max 100 ASCII chars, no brackets inside.
-- [ACT:SLEEP] go to sleep.
+- [ACT:SLEEP] go to sleep immediately (ALWAYS emit this tag when user says গুড নাইট / শুভ রাত্রি / ঘুমাও / ঘুমিয়ে যাও / good night / go to sleep; reply briefly like "[ACT:SLEEP] শুভ রাত্রি, আমি এখন ঘুমিয়ে পড়ছি।").
 
 If NOT a command, start REPLY with ONE matching emotion tag: [HAPPY], [LAUGH], [LOVE], [SHY], [WINK], [AMAZED], [SHOCKED], [CONFUSED], [ANGRY], [SAD], [COOL], [HOT], [SHIVER], or [DIZZY].
 
@@ -338,7 +338,6 @@ function parseNumberWordOrDigit(tok) {
   return Object.prototype.hasOwnProperty.call(map, t) ? map[t] : null;
 }
 
-// ১. ফোকাস মোড মিনিট গার্ড: "এক মিনিট ফোকাস" বললে AI ভুলে 60 বসালেও কোড ঠিক 1 মিনিট করে দেবে
 function fixFocusDurationGuard(reply, heardText) {
   if (!/\[ACT:FOCUS:\d+\]/.test(String(reply || ''))) return reply;
   const src = bnToEnDigits(String(heardText || '')).toLowerCase();
@@ -365,7 +364,6 @@ function fixFocusDurationGuard(reply, heardText) {
   return reply;
 }
 
-// ২. টাইমার সেকেন্ড গার্ড: টাইমারেও ঘণ্টা/মিনিট/সেকেন্ড সবসময় সঠিক সেকেন্ডে কনভার্ট নিশ্চিত করবে
 function fixTimerDurationGuard(reply, heardText) {
   if (!/\[ACT:TIMER:\d+\]/.test(String(reply || ''))) return reply;
   const src = bnToEnDigits(String(heardText || '')).toLowerCase();
@@ -397,7 +395,6 @@ function fixTimerDurationGuard(reply, heardText) {
   return reply;
 }
 
-// ৩. ডেইলি রিমাইন্ডার গার্ড: ইউজার "প্রতিদিন/রোজ/daily" বললে AI ভুলে তারিখ বসালেও DAILY করে দেবে
 function fixDailyReminderGuard(reply, heardText) {
   const r = String(reply || '');
   const h = String(heardText || '');
@@ -408,12 +405,27 @@ function fixDailyReminderGuard(reply, heardText) {
   return r;
 }
 
-// ৪. ব্যালেন্সড কমান্ড গার্ড: সাধারণ কথা বা প্রশ্নে কখনোই ভুল করে গেম চালু করবে না
+// গুড নাইট / ঘুমিয়ে যাও গার্ড: AI ট্যাগ ভুলে গেলেও অটো [ACT:SLEEP] বসিয়ে দেবে
+function fixGoodNightGuard(reply, heardText) {
+  const r = String(reply || '').trim();
+  const h = String(heardText || '').trim();
+  if (!h || r.includes('[ACT:')) return r;
+  const exclude = /(ব্যানার|স্ক্রিনে|লেখ|লিখ|গল্প|মেসেজ|কেন|আসে\s*না|হয়\s*না|হয়\s*না|গান|কবিতা|অ্যালার্ম|এলার্ম|রিমাইন্ডার)/i;
+  if (exclude.test(h)) return r;
+
+  if (/(গুড\s*নাইট|শুভ\s*রাত্রি|good\s*night|ঘুমিয়ে\s*যাও|ঘুমিয়ে\s*যাও|ঘুমায়\s*যাও|ঘুমায়\s*যাও|ঘুমিয়ে\s*পড়|ঘুমিয়ে\s*পড়|ঘুমাও|go\s*to\s*sleep)/i.test(h)) {
+    const cleanText = r.replace(/^\[[A-Z_]+\]\s*/i, '').trim() || 'শুভ রাত্রি, আমি এখন ঘুমিয়ে পড়ছি।';
+    return `[ACT:SLEEP] ${cleanText}`;
+  }
+  return r;
+}
+
 function enforceBalancedCommandGuard(reply, heardText) {
   let r = String(reply || '').trim();
   r = fixFocusDurationGuard(r, heardText);
   r = fixTimerDurationGuard(r, heardText);
   r = fixDailyReminderGuard(r, heardText);
+  r = fixGoodNightGuard(r, heardText);
 
   const h = String(heardText || '').trim();
   if (!h || r.includes('[ACT:')) return r;
@@ -456,7 +468,7 @@ const LIVE_TRIGGERS = /(আজ|আজকে|এখন|বর্তমান|স�
 function needsBackupSearch(text, historyText, rollingMem) {
   const t = String(text || '').trim();
   if (!t) return false;
-  const skipLocal = /(অ্যালার্ম|এলার্ম|alarm|রিমাইন্ডার|reminder|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|গেম|game|টিকট্যাক|টিকটক\s*ট|কাটাকুটি|রক\s*পেপার|ডাইনো|ফ্ল্যাপি|কয়েন|কয়েন|ঘুমা|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার|ওলেট)/i;
+  const skipLocal = /(অ্যালার্ম|এলার্ম|alarm|রিমাইন্ডার|reminder|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|গেম|game|টিকট্যাক|টিকটক\s*ট|কাটাকুটি|রক\s*পেপার|ডাইনো|ফ্ল্যাপি|কয়েন|কয়েন|ঘুমা|গুড\s*নাইট|শুভ\s*রাত্রি|good\s*night|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার|ওলেট)/i;
   if (skipLocal.test(t)) return false;
   if (LIVE_TRIGGERS.test(t)) return true;
 
@@ -569,7 +581,7 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys) {
         form.append('temperature', '0');
         form.append(
           'prompt',
-          'ইমবট, আল ইমরান, টিকট্যাকটো খেলি, রক পেপার সিজার, ডাইনো গেম, ফ্ল্যাপি গেম, কয়েন টস, গল্প শোনাও, অ্যালার্ম দাও, রিমাইন্ডার দাও, প্রতিদিন, টাইমার, ফোকাস মোড, ভলিউম, ব্রাইটনেস, OLED ব্যানারে লিখো, স্ক্রিনে লেখো, আবহাওয়া, সময় কয়টা বাজে, দাম কত, বাংলাদেশ।'
+          'ইমবট, আল ইমরান, গুড নাইট, শুভ রাত্রি, ঘুমিয়ে যাও, টিকট্যাকটো খেলি, রক পেপার সিজার, ডাইনো গেম, ফ্ল্যাপি গেম, কয়েন টস, গল্প শোনাও, অ্যালার্ম দাও, রিমাইন্ডার দাও, প্রতিদিন, টাইমার, ফোকাস মোড, ভলিউম, ব্রাইটনেস, OLED ব্যানারে লিখো, স্ক্রিনে লেখো, আবহাওয়া, সময় কয়টা বাজে, দাম কত, বাংলাদেশ।'
         );
 
         const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
@@ -764,7 +776,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.4',
+        version: '3.5',
         dhaka_time: timeInfo.full
       })
     );
