@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.6 — Fast Zero-Think + Anti-HTTP0 Budget + Live News/Currency Guard + Adaptive Length + Flip Clock
+// IMBOT Cloud Engine v3.6.1 — Gemini 3 thinkingLevel Fix + Active Groq GPT-OSS Models + Anti-HTTP0 + Live Search + Flip Clock
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -408,7 +408,6 @@ function fixDailyReminderGuard(reply, heardText) {
   return r;
 }
 
-// গুড নাইট / ঘুমিয়ে যাও গার্ড
 function fixGoodNightGuard(reply, heardText) {
   const r = String(reply || '').trim();
   const h = String(heardText || '').trim();
@@ -423,7 +422,6 @@ function fixGoodNightGuard(reply, heardText) {
   return r;
 }
 
-// ফ্লিপ ক্লক / ডেস্ক ক্লক গার্ড (AI ট্যাগ ভুল করে [ACT:CLOCK] বা বাদ দিলেও ঠিক করে দেবে)
 function fixFlipClockGuard(reply, heardText) {
   const r = String(reply || '').trim();
   const h = String(heardText || '').trim();
@@ -518,7 +516,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
           ]
         : [{ text: `${sysPrompt}\n\nUser says: ${userText}` }];
 
-      let disableThinkCfg = false;
+      let useThinkCfg = true;
 
       for (const useSearch of toolModes) {
         for (let attempt = 0; attempt < 2; attempt++) {
@@ -527,9 +525,10 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
           const callTimeout = Math.min(useSearch ? 5800 : 4500, left - 200);
 
           try {
-            const genCfg = { maxOutputTokens: 900, temperature: 0.3 };
-            if (!disableThinkCfg) {
-              genCfg.thinkingConfig = { thinkingBudget: 0 };
+            // Gemini 3+ এর জন্য সঠিক প্যারামিটার: thinkingLevel: 'LOW' (400 এলে অটো বাদ দিয়ে রিট্রাই)
+            const genCfg = { maxOutputTokens: 900 };
+            if (useThinkCfg) {
+              genCfg.thinkingConfig = { thinkingLevel: 'LOW' };
             }
 
             const bodyObj = {
@@ -552,15 +551,14 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
 
             if (resp.status === 429) {
               lastErr = '429';
-              if (useSearch) break; // search quota hit -> try plain mode
+              if (useSearch) break;
               hitPlain429++;
               break;
             }
             if (resp.status === 400) {
-              const errTxt = await resp.text().catch(() => '');
-              if (!disableThinkCfg && /thinking/i.test(errTxt)) {
-                disableThinkCfg = true;
-                continue; // retry immediately without thinkingConfig
+              if (useThinkCfg) {
+                useThinkCfg = false;
+                continue; // thinkingConfig ছাড়াই সাথে সাথে রিট্রাই
               }
               lastErr = useSearch ? '400g' : '400';
               break;
@@ -609,7 +607,6 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
 
 async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
   const groq429 = [];
-  // Turbo আগে: ৩-৪ গুণ দ্রুত বাংলা STT
   const models = ['whisper-large-v3-turbo', 'whisper-large-v3'];
 
   for (let i = 0; i < groqKeys.length; i++) {
@@ -670,7 +667,8 @@ async function buildBackupSearchQuery(userText, historyText, rollingMem, timeInf
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKeys[i]}` },
         body: JSON.stringify({
-          model: 'llama-3.1-8b-instant',
+          model: 'openai/gpt-oss-20b',
+          reasoning_effort: 'low',
           messages: [
             {
               role: 'system',
@@ -678,10 +676,10 @@ async function buildBackupSearchQuery(userText, historyText, rollingMem, timeInf
             },
             { role: 'user', content: ctx }
           ],
-          max_tokens: 32,
+          max_tokens: 180,
           temperature: 0
         }),
-        signal: AbortSignal.timeout(Math.min(1400, left - 1000))
+        signal: AbortSignal.timeout(Math.min(1600, left - 1000))
       });
       if (!resp.ok) continue;
       const data = await resp.json();
@@ -766,7 +764,8 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
 
 async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlineMs) {
   const groq429 = [...existing429];
-  const models = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+  // Groq ফ্রি টিয়ারের সক্রিয় প্রোডাকশন মডেল
+  const models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
   let lastErr = 'ok';
 
   for (let i = 0; i < groqKeys.length; i++) {
@@ -775,40 +774,51 @@ async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlin
     let hit429 = 0;
 
     for (const model of models) {
-      const left = deadlineMs - Date.now();
-      if (left < 1000) break;
-      try {
-        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKeys[i]}` },
-          body: JSON.stringify({
+      let useEffort = true;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const left = deadlineMs - Date.now();
+        if (left < 1000) break;
+        try {
+          const payload = {
             model,
             messages: [
               { role: 'system', content: sysPrompt },
               { role: 'user', content: userText }
             ],
-            max_tokens: 900,
+            max_tokens: 1200,
             temperature: 0.3
-          }),
-          signal: AbortSignal.timeout(Math.min(3500, left - 150))
-        });
+          };
+          if (useEffort) payload.reasoning_effort = 'low';
 
-        if (resp.status === 429) {
-          hit429++;
-          lastErr = '429';
-          continue;
-        }
-        if (!resp.ok) {
-          lastErr = String(resp.status);
-          continue;
-        }
+          const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKeys[i]}` },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(Math.min(4000, left - 150))
+          });
 
-        const data = await resp.json();
-        const text = String(data?.choices?.[0]?.message?.content || '').trim();
-        if (text) return { rawText: text, groqIdx: i, groq429, lastErr: 'ok' };
-      } catch (_) {
-        lastErr = 'to';
-        continue;
+          if (resp.status === 429) {
+            hit429++;
+            lastErr = '429';
+            break;
+          }
+          if (resp.status === 400 && useEffort) {
+            useEffort = false;
+            continue;
+          }
+          if (!resp.ok) {
+            lastErr = String(resp.status);
+            break;
+          }
+
+          const data = await resp.json();
+          const text = String(data?.choices?.[0]?.message?.content || '').trim();
+          if (text) return { rawText: text, groqIdx: i, groq429, lastErr: 'ok' };
+          break;
+        } catch (_) {
+          lastErr = 'to';
+          break;
+        }
       }
     }
     if (hit429 === models.length) groq429.push(i);
@@ -830,7 +840,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.6',
+        version: '3.6.1',
         dhaka_time: timeInfo.full
       })
     );
