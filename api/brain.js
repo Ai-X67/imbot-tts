@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.6.2 — Verified Part 1: Fast Zero-Lag + Space-Proof Live Search + No Fake Mic-Error + Flip Clock
+// IMBOT Cloud Engine v3.6.3 — Final Part 1: Gemini-First Bangla Refresh + Clean Spelling + Fast Zero-Lag + Flip Clock
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -220,7 +220,7 @@ function buildSystemPrompt(timeInfo, status, searchContext, historyText, rolling
 STRICT IDENTITY & TONE RULES:
 1) Your name is ইমবট (IMBOT). If asked your name ("তোমার নাম কী"), reply ONLY with your name like "আমার নাম ইমবট।" — NEVER mention your creator unless explicitly asked.
 2) ONLY if explicitly asked who made/created/built you ("তোমাকে কে বানিয়েছে", "তোমার নির্মাতা কে", "মেকার কে"), answer: আমাকে আল ইমরান বানিয়েছেন।
-3) Always speak in natural, friendly, conversational Bangla using "তুমি / বলো". NEVER use formal "আপনি / বলুন" and NEVER use the words "বাডি" or "বন্ধু".
+3) Always speak in natural, friendly, conversational Bangla using "তুমি / বলো". NEVER use formal "আপনি / বলুন" and NEVER use the words "বাডি" or "বন্ধু". When writing English names, places, or titles from search results in Bangla, ALWAYS use standard, natural Bangladeshi Bangla spelling so TTS pronounces them accurately.
 4) ${isNativeAudio ? 'Listen carefully to the user audio. Bangladeshi speakers mix Bangla and English words (e.g. Flip Clock / ফ্লিপ ক্লক / ডেস্ক ক্লক, Tic-Tac-Toe / টিকট্যাকটো / টিকটক টো, OLED banner, Ajazz AK820, iPhone 17 Pro Max, brightness, reminder, focus mode, good night). Understand both accurately.' : 'User input may have minor STT typos (e.g. "ওলেট বানা" = "OLED ব্যানারে", "ফিলিপ ক্লক" = "ফ্লিপ ক্লক", "টিকটক টক খেলি" = "টিকট্যাকটো খেলি"). Infer the true intended meaning accurately.'}
 5) TIME FORMAT RULE: ALWAYS speak time in 12-hour Bangla format like "${timeInfo.time12Bn}" (সকাল/দুপুর/বিকাল/সন্ধ্যা/রাত ১টা থেকে ১২টা). NEVER use 24-hour format like ২২টা or ২৩টা in spoken Bangla!
 6) Use Rolling Memory and Recent Conversation below so follow-ups, product names, prices, and corrections work seamlessly.
@@ -481,7 +481,6 @@ function enforceBalancedCommandGuard(reply, heardText) {
   return r;
 }
 
-// স্পেস-প্রুফ লাইভ সার্চ ট্রিগার ("প্রধান মন্ত্রী", "রাষ্ট্র পতি", "ডলার রেট", "সোনার দাম" সব ধরবে)
 const LIVE_TRIGGERS = /(আজ|আজকে|এখন|বর্তমান|সর্বশেষ|লেটেস্ট|নিউজ|খবর|দাম|প্রাইস|টাকা|প্রধান\s*মন্ত্রী|মন্ত্রী|প্রধান\s*উপদেষ্টা|উপদেষ্টা|রাষ্ট্র\s*পতি|প্রেসিডেন্ট|সরকার|নির্বাচন|ভোট|খেলা|ম্যাচ|স্কোর|ক্রিকেট|ফুটবল|বিশ্বকাপ|আইফোন|iphone|samsung|কিবোর্ড|মডেল|ব্র্যান্ড|ডলার|কারেন্সি|রেট|এক্সচেঞ্জ|রিয়াল|রিয়াল|দিরহাম|পাউন্ড|ইউরো|রুপি|সোনা|সোনার|স্বর্ণ|স্বর্ণের|বাজারে|নতুন|আপডেট|2025|2026|2027|price|latest|news|current|today|score|match|who is|prime\s*minister|chief\s*adviser|president|currency|exchange|rate|usd|bdt|gold|bitcoin|crypto)/i;
 
 function needsBackupSearch(text, historyText, rollingMem) {
@@ -498,7 +497,6 @@ function needsBackupSearch(text, historyText, rollingMem) {
   return false;
 }
 
-// জিরো-ল্যাটেন্সি লোকাল সার্চ কোয়েরি ম্যাপার (বাড়তি AI কল ছাড়াই ইনস্ট্যান্ট সার্চ)
 function fastInstantSearchQuery(userText, timeInfo) {
   const t = String(userText || '').toLowerCase();
   if (/(প্রধান\s*মন্ত্রী|prime\s*minister|প্রধান\s*উপদেষ্টা|chief\s*adviser)/i.test(t)) {
@@ -644,7 +642,7 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
         form.append('temperature', '0');
         form.append(
           'prompt',
-          'ইমবট, আল ইমরান, ফ্লিপ ক্লক, ডেস্ক ক্লক, গুড নাইট, শুভ রাত্রি, ঘুমিয়ে যাও, টিকট্যাকটো খেলি, রক পেপার সিজার, ডাইনো গেম, ফ্ল্যাপি গেম, কয়েন টস, গল্প শোনাও, কবিতা শোনাও, অ্যালার্ম দাও, রিমাইন্ডার দাও, প্রতিদিন, টাইমার, ফোকাস মোড, ভলিউম, ব্রাইটনেস, OLED ব্যানারে লিখো, স্ক্রিনে লেখো, আবহাওয়া, সময় কয়টা বাজে, ডলার রেট, সোনার দাম, প্রধানমন্ত্রী, তারেক রহমান, বাংলাদেশ।'
+          'ইমবট, আল ইমরান, ফ্লিপ ক্লক, ডেস্ক ক্লক, গুড নাইট, শুভ রাত্রি, ঘুমিয়ে যাও, টিকট্যাকটো খেলি, রক পেপার সিজার, ডাইনো গেম, ফ্ল্যাপি গেম, কয়েন টস, গল্প শোনাও, কবিতা শোনাও, অ্যালার্ম দাও, রিমাইন্ডার দাও, প্রতিদিন, টাইমার, ফোকাস মোড, ভলিউম, ব্রাইটনেস, OLED ব্যানারে লিখো, স্ক্রিনে লেখো, আবহাওয়া, সময় কয়টা বাজে, ডলার রেট, সোনার দাম, প্রধানমন্ত্রী, বাংলাদেশ।'
         );
 
         const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
@@ -789,7 +787,8 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
 
 async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlineMs) {
   const groq429 = [...existing429];
-  const models = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
+  // বাংলা বানান নিখুঁত রাখতে 120b আগে, না পারলে 20b ফলব্যাক
+  const models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
   let lastErr = 'ok';
 
   for (let i = 0; i < groqKeys.length; i++) {
@@ -868,7 +867,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.6.2',
+        version: '3.6.3',
         dhaka_time: timeInfo.full
       })
     );
@@ -878,7 +877,6 @@ async function handler(req, res) {
     return res.status(405).send(JSON.stringify({ ok: false, reply: 'Method Not Allowed' }));
   }
 
-  // মোট বাজেট 9.2s: Gemini সর্বোচ্চ 5.8s পাবে, যাতে Groq ব্যাকআপের জন্য সবসময় 3.4s রিজার্ভ থাকে
   const startMs = Date.now();
   const deadlineMs = startMs + 9200;
   const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 5800 : deadlineMs;
@@ -944,7 +942,7 @@ async function handler(req, res) {
       }
     }
 
-    // লাইভ-সার্চ সেফটি নেট: Gemini সার্চ স্কিপ করলে ইনস্ট্যান্ট লাইভ ডেটা এনে সঠিক ২০২৬ উত্তর রিফ্রেশ
+    // লাইভ-সার্চ রিফ্রেশ: শুদ্ধ বাংলা বানানের জন্য আগে Gemini, ব্যর্থ হলে Groq 120b
     if (
       finalReply &&
       !finalReply.includes('[ACT:') &&
@@ -959,15 +957,15 @@ async function handler(req, res) {
       if (sr.context) {
         const freshPrompt = buildSystemPrompt(timeInfo, status, sr.context, historyText, rollingMem, false);
         let refreshedRaw = '';
-        if (groqKeys.length > 0) {
+        if (gemIdx >= 0 && geminiKeys[gemIdx]) {
+          const rg = await askGeminiPrimary(freshPrompt, finalTranscript, null, [geminiKeys[gemIdx]], false, deadlineMs);
+          refreshedRaw = rg.rawText;
+        }
+        if (!refreshedRaw && groqKeys.length > 0) {
           const rq = await askGroqBackup(freshPrompt, finalTranscript, groqKeys, groq429, deadlineMs);
           if (rq.groqIdx !== -1) groqIdx = rq.groqIdx;
           groq429 = rq.groq429;
           refreshedRaw = rq.rawText;
-        }
-        if (!refreshedRaw && gemIdx >= 0 && geminiKeys[gemIdx]) {
-          const rg = await askGeminiPrimary(freshPrompt, finalTranscript, null, [geminiKeys[gemIdx]], false, deadlineMs);
-          refreshedRaw = rg.rawText;
         }
         if (refreshedRaw) {
           const reparsed = parseStructuredOutput(refreshedRaw, finalTranscript, finalMem);
