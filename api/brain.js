@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.6.1 — Gemini 3 thinkingLevel Fix + Active Groq GPT-OSS Models + Anti-HTTP0 + Live Search + Flip Clock
+// IMBOT Cloud Engine v3.6.2 — Verified Part 1: Fast Zero-Lag + Space-Proof Live Search + No Fake Mic-Error + Flip Clock
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -224,14 +224,14 @@ STRICT IDENTITY & TONE RULES:
 4) ${isNativeAudio ? 'Listen carefully to the user audio. Bangladeshi speakers mix Bangla and English words (e.g. Flip Clock / ফ্লিপ ক্লক / ডেস্ক ক্লক, Tic-Tac-Toe / টিকট্যাকটো / টিকটক টো, OLED banner, Ajazz AK820, iPhone 17 Pro Max, brightness, reminder, focus mode, good night). Understand both accurately.' : 'User input may have minor STT typos (e.g. "ওলেট বানা" = "OLED ব্যানারে", "ফিলিপ ক্লক" = "ফ্লিপ ক্লক", "টিকটক টক খেলি" = "টিকট্যাকটো খেলি"). Infer the true intended meaning accurately.'}
 5) TIME FORMAT RULE: ALWAYS speak time in 12-hour Bangla format like "${timeInfo.time12Bn}" (সকাল/দুপুর/বিকাল/সন্ধ্যা/রাত ১টা থেকে ১২টা). NEVER use 24-hour format like ২২টা or ২৩টা in spoken Bangla!
 6) Use Rolling Memory and Recent Conversation below so follow-ups, product names, prices, and corrections work seamlessly.
-7) MANDATORY LIVE SEARCH RULE (${timeInfo.year}): Whenever the user asks about ANY current officeholder (Prime Minister / প্রধানমন্ত্রী, Chief Adviser / প্রধান উপদেষ্টা, President / রাষ্ট্রপতি, ministers), latest news, currency/dollar/taka exchange rates (ডলার/কারেন্সি রেট), gold prices (সোনার দাম), product prices in BDT, sports scores, or events in ${timeInfo.year}, you MUST use Google Search / the provided live search results — NEVER guess from outdated training memory!
+7) CRITICAL LIVE FACT RULE (${timeInfo.dateStr}): Today is ${timeInfo.dateStr}. Your training memory is OUTDATED for ${timeInfo.year} politics, leaders, news, and prices! Whenever the user asks about ANY current officeholder (Prime Minister / প্রধানমন্ত্রী, President / রাষ্ট্রপতি, ministers, government), latest news, currency/dollar/taka exchange rates, gold prices, product prices in BDT, sports scores, or events in ${timeInfo.year}, you MUST invoke Google Search or trust ONLY the LIVE WEB SEARCH RESULTS provided below — NEVER answer from old 2024/2025 training memory!
 8) ADAPTIVE LENGTH RULE:
    - For normal questions, daily chat, facts, prices, news, or device commands: keep REPLY crisp and fast in 1-2 short natural Bangla sentences.
    - For stories (গল্প), poems (কবিতা), riddles (ধাঁধা), jokes, or detailed explanations (বিস্তারিত বলো): NEVER cut them off! Give a complete, smooth, well-finished Bangla response (4-8 concise sentences for stories/explanations, or a complete short poem with a proper ending).
 9) Never output markdown symbols (*, #, **, backticks, bullets) in REPLY. Plain clean spoken Bangla only.
 10) Current Dhaka Date & Time: ${timeInfo.full}. Today=${timeInfo.dateStr}, Tomorrow=${timeInfo.tomorrowStr}, Year=${timeInfo.year}.
 11) Device Status: City=${status.city}, Weather=${status.weather}, Battery=${status.bat}, Volume=${status.vol}%, Brightness=${status.bright}%.
-${rollingMem ? `\nROLLING KEY MEMORY (DO NOT FORGET):\n${rollingMem}\n` : ''}${historyText ? `\nRECENT CONVERSATION:\n${historyText}\n` : ''}${searchContext ? `\nLIVE WEB SEARCH RESULTS (${timeInfo.dateStr}):\n${searchContext}\n` : ''}
+${rollingMem ? `\nROLLING KEY MEMORY (DO NOT FORGET):\n${rollingMem}\n` : ''}${historyText ? `\nRECENT CONVERSATION:\n${historyText}\n` : ''}${searchContext ? `\nLIVE WEB SEARCH RESULTS (${timeInfo.dateStr} — TRUST THESE OVER TRAINING MEMORY):\n${searchContext}\n` : ''}
 COMMAND TAGS — Put the EXACT tag at the very start of REPLY ONLY when the user genuinely wants that device action (followed by a brief 3-7 word friendly Bangla confirmation). NEVER emit a command tag when the user is just asking a general question or chatting about a topic:
 - [ACT:ALARM:YYYY-MM-DD:HH:MM:ONCE] one-time alarm (24h HH:MM inside tag only). Today=${timeInfo.dateStr}, Tomorrow=${timeInfo.tomorrowStr}. সকাল=AM, দুপুর/বিকাল/সন্ধ্যা/রাত=PM (রাত ১২টা=00:00).
 - [ACT:ALARM:DAILY:HH:MM:DAILY] repeating daily alarm ONLY if user says প্রতিদিন/রোজ/daily.
@@ -426,7 +426,7 @@ function fixFlipClockGuard(reply, heardText) {
   const r = String(reply || '').trim();
   const h = String(heardText || '').trim();
   if (!h) return r;
-  const exclude = /(কী|কি|কেন|কত|দাম|ব্যানার|স্ক্রিনে\s*লেখ|গল্প|ভিডিও|ছবি|কিনব|কোথায়|কোথায়)/i;
+  const exclude = /(কী|কি|কেন|কত|দাম|ব্যানার|স্ক্রিনে\s*লেখ|গল্প|ভিডিও|ছবি|কিনব|কোথায়|কোথায়|বন্ধ|অফ|close|stop|off)/i;
   if (exclude.test(h)) return r;
 
   if (/(ফ্লিপ\s*ক্লক|ফিলিপ\s*ক্লক|ডেস্ক\s*ক্লক|ডেক্স\s*ক্লক|flip\s*clock|desk\s*clock)/i.test(h)) {
@@ -481,12 +481,13 @@ function enforceBalancedCommandGuard(reply, heardText) {
   return r;
 }
 
-const LIVE_TRIGGERS = /(আজ|আজকে|এখন|বর্তমান|সর্বশেষ|লেটেস্ট|নিউজ|খবর|দাম|প্রাইস|টাকা|প্রধানমন্ত্রী|প্রধান\s*উপদেষ্টা|উপদেষ্টা|রাষ্ট্রপতি|সরকার|নির্বাচন|খেলা|ম্যাচ|স্কোর|ক্রিকেট|ফুটবল|বিশ্বকাপ|আইফোন|iphone|samsung|কিবোর্ড|মডেল|ব্র্যান্ড|ডলার|কারেন্সি|রেট|এক্সচেঞ্জ|রিয়াল|রিয়াল|দিরহাম|পাউন্ড|ইউরো|রুপি|সোনা|সোনার|স্বর্ণ|স্বর্ণের|বাজারে|নতুন|আপডেট|2025|2026|2027|price|latest|news|current|today|score|match|who is|prime\s*minister|chief\s*adviser|currency|exchange|rate|usd|bdt|gold|bitcoin|crypto)/i;
+// স্পেস-প্রুফ লাইভ সার্চ ট্রিগার ("প্রধান মন্ত্রী", "রাষ্ট্র পতি", "ডলার রেট", "সোনার দাম" সব ধরবে)
+const LIVE_TRIGGERS = /(আজ|আজকে|এখন|বর্তমান|সর্বশেষ|লেটেস্ট|নিউজ|খবর|দাম|প্রাইস|টাকা|প্রধান\s*মন্ত্রী|মন্ত্রী|প্রধান\s*উপদেষ্টা|উপদেষ্টা|রাষ্ট্র\s*পতি|প্রেসিডেন্ট|সরকার|নির্বাচন|ভোট|খেলা|ম্যাচ|স্কোর|ক্রিকেট|ফুটবল|বিশ্বকাপ|আইফোন|iphone|samsung|কিবোর্ড|মডেল|ব্র্যান্ড|ডলার|কারেন্সি|রেট|এক্সচেঞ্জ|রিয়াল|রিয়াল|দিরহাম|পাউন্ড|ইউরো|রুপি|সোনা|সোনার|স্বর্ণ|স্বর্ণের|বাজারে|নতুন|আপডেট|2025|2026|2027|price|latest|news|current|today|score|match|who is|prime\s*minister|chief\s*adviser|president|currency|exchange|rate|usd|bdt|gold|bitcoin|crypto)/i;
 
 function needsBackupSearch(text, historyText, rollingMem) {
   const t = String(text || '').trim();
   if (!t) return false;
-  const skipLocal = /(অ্যালার্ম|এলার্ম|alarm|রিমাইন্ডার|reminder|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|ফ্লিপ\s*ক্লক|ফিলিপ\s*ক্লক|ডেস্ক\s*ক্লক|ডেক্স\s*ক্লক|flip\s*clock|desk\s*clock|সময়\s*কত|সময়\s*কত|কয়টা\s*বাজে|কয়টা\s*বাজে|গেম|game|টিকট্যাক|টিকটক\s*ট|কাটাকুটি|রক\s*পেপার|ডাইনো|ফ্ল্যাপি|কয়েন|কয়েন|ঘুমা|গুড\s*নাইট|শুভ\s*রাত্রি|good\s*night|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|কবিতা|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার|ওলেট)/i;
+  const skipLocal = /(অ্যালার্ম|এলার্ম|alarm|রিমাইন্ডার|reminder|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|ফ্লিপ\s*ক্লক|ফিলিপ\s*ক্লক|ডেস্ক\s*ক্লক|ডেক্স\s*ক্লক|flip\s*clock|desk\s*clock|সময়\s*কত|সময়\s*কত|কয়টা\s*বাজে|কয়টা\s*বাজে|আবহাওয়া|আবহাওয়া|weather|গেম|game|টিকট্যাক|টিকটক\s*ট|কাটাকুটি|রক\s*পেপার|ডাইনো|ফ্ল্যাপি|কয়েন|কয়েন|ঘুমা|গুড\s*নাইট|শুভ\s*রাত্রি|good\s*night|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|কবিতা|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার|ওলেট)/i;
   if (skipLocal.test(t)) return false;
   if (LIVE_TRIGGERS.test(t)) return true;
 
@@ -497,18 +498,38 @@ function needsBackupSearch(text, historyText, rollingMem) {
   return false;
 }
 
-async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, trySearchFirst, deadlineMs) {
+// জিরো-ল্যাটেন্সি লোকাল সার্চ কোয়েরি ম্যাপার (বাড়তি AI কল ছাড়াই ইনস্ট্যান্ট সার্চ)
+function fastInstantSearchQuery(userText, timeInfo) {
+  const t = String(userText || '').toLowerCase();
+  if (/(প্রধান\s*মন্ত্রী|prime\s*minister|প্রধান\s*উপদেষ্টা|chief\s*adviser)/i.test(t)) {
+    if (/(ভারত|india)/i.test(t)) return `current Prime Minister of India ${timeInfo.year}`;
+    return `current Prime Minister of Bangladesh ${timeInfo.year}`;
+  }
+  if (/(রাষ্ট্র\s*পতি|president)/i.test(t)) {
+    if (/(আমেরিকা|যুক্তরাষ্ট্র|usa|us\b)/i.test(t)) return `current President of United States ${timeInfo.year}`;
+    return `current President of Bangladesh ${timeInfo.year}`;
+  }
+  if (/(ডলার|usd)/i.test(t) && /(রেট|টাকা|দাম|কত|rate|exchange|bdt)/i.test(t)) {
+    return `1 USD to BDT exchange rate today ${timeInfo.dateStr}`;
+  }
+  if (/(সোনা|স্বর্ণ|gold)/i.test(t) && /(দাম|ভরি|কত|price)/i.test(t)) {
+    return `today 22k gold price in Bangladesh BDT ${timeInfo.dateStr}`;
+  }
+  return '';
+}
+
+async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, trySearchFirst, geminiDeadlineMs) {
   const gem429 = [];
   const models = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
   const toolModes = trySearchFirst ? [true, false] : [false];
   let lastErr = 'ok';
 
   for (let i = 0; i < geminiKeys.length; i++) {
-    if (Date.now() >= deadlineMs - 1400) break;
+    if (Date.now() >= geminiDeadlineMs - 1000) break;
     let hitPlain429 = 0;
 
     for (const model of models) {
-      if (Date.now() >= deadlineMs - 1400) break;
+      if (Date.now() >= geminiDeadlineMs - 1000) break;
       const parts = wavBuffer
         ? [
             { inline_data: { mime_type: 'audio/wav', data: wavBuffer.toString('base64') } },
@@ -520,12 +541,11 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
 
       for (const useSearch of toolModes) {
         for (let attempt = 0; attempt < 2; attempt++) {
-          const left = deadlineMs - Date.now();
-          if (left < 1400) break;
-          const callTimeout = Math.min(useSearch ? 5800 : 4500, left - 200);
+          const left = geminiDeadlineMs - Date.now();
+          if (left < 1000) break;
+          const callTimeout = Math.min(useSearch ? 4200 : 3400, left);
 
           try {
-            // Gemini 3+ এর জন্য সঠিক প্যারামিটার: thinkingLevel: 'LOW' (400 এলে অটো বাদ দিয়ে রিট্রাই)
             const genCfg = { maxOutputTokens: 900 };
             if (useThinkCfg) {
               genCfg.thinkingConfig = { thinkingLevel: 'LOW' };
@@ -545,7 +565,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(bodyObj),
-                signal: AbortSignal.timeout(Math.max(1500, callTimeout))
+                signal: AbortSignal.timeout(Math.max(1200, callTimeout))
               }
             );
 
@@ -558,7 +578,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
             if (resp.status === 400) {
               if (useThinkCfg) {
                 useThinkCfg = false;
-                continue; // thinkingConfig ছাড়াই সাথে সাথে রিট্রাই
+                continue;
               }
               lastErr = useSearch ? '400g' : '400';
               break;
@@ -608,13 +628,14 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
 async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
   const groq429 = [];
   const models = ['whisper-large-v3-turbo', 'whisper-large-v3'];
+  let sttAttempted = false;
 
   for (let i = 0; i < groqKeys.length; i++) {
-    if (Date.now() >= deadlineMs - 1500) break;
+    if (Date.now() >= deadlineMs - 1100) break;
     let hit429 = 0;
     for (const model of models) {
       const left = deadlineMs - Date.now();
-      if (left < 1500) break;
+      if (left < 1100) break;
       try {
         const form = new FormData();
         form.append('file', new Blob([cleanWavBuf], { type: 'audio/wav' }), 'audio.wav');
@@ -623,14 +644,14 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
         form.append('temperature', '0');
         form.append(
           'prompt',
-          'ইমবট, আল ইমরান, ফ্লিপ ক্লক, ডেস্ক ক্লক, গুড নাইট, শুভ রাত্রি, ঘুমিয়ে যাও, টিকট্যাকটো খেলি, রক পেপার সিজার, ডাইনো গেম, ফ্ল্যাপি গেম, কয়েন টস, গল্প শোনাও, কবিতা শোনাও, অ্যালার্ম দাও, রিমাইন্ডার দাও, প্রতিদিন, টাইমার, ফোকাস মোড, ভলিউম, ব্রাইটনেস, OLED ব্যানারে লিখো, স্ক্রিনে লেখো, আবহাওয়া, সময় কয়টা বাজে, ডলার রেট, সোনার দাম, প্রধানমন্ত্রী, বাংলাদেশ।'
+          'ইমবট, আল ইমরান, ফ্লিপ ক্লক, ডেস্ক ক্লক, গুড নাইট, শুভ রাত্রি, ঘুমিয়ে যাও, টিকট্যাকটো খেলি, রক পেপার সিজার, ডাইনো গেম, ফ্ল্যাপি গেম, কয়েন টস, গল্প শোনাও, কবিতা শোনাও, অ্যালার্ম দাও, রিমাইন্ডার দাও, প্রতিদিন, টাইমার, ফোকাস মোড, ভলিউম, ব্রাইটনেস, OLED ব্যানারে লিখো, স্ক্রিনে লেখো, আবহাওয়া, সময় কয়টা বাজে, ডলার রেট, সোনার দাম, প্রধানমন্ত্রী, তারেক রহমান, বাংলাদেশ।'
         );
 
         const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${groqKeys[i]}` },
           body: form,
-          signal: AbortSignal.timeout(Math.min(3500, left - 200))
+          signal: AbortSignal.timeout(Math.min(3000, left - 150))
         });
 
         if (resp.status === 429) {
@@ -639,10 +660,11 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
         }
         if (!resp.ok) continue;
 
+        sttAttempted = true;
         const data = await resp.json();
         const text = (data && data.text ? String(data.text) : '').trim();
         if (text && text.length > 1) {
-          return { text, groqIdx: i, groq429 };
+          return { text, groqIdx: i, groq429, sttAttempted: true };
         }
       } catch (_) {
         continue;
@@ -650,14 +672,17 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
     }
     if (hit429 === models.length) groq429.push(i);
   }
-  return { text: '', groqIdx: -1, groq429 };
+  return { text: '', groqIdx: -1, groq429, sttAttempted };
 }
 
 async function buildBackupSearchQuery(userText, historyText, rollingMem, timeInfo, groqKeys, existing429, deadlineMs) {
+  const instant = fastInstantSearchQuery(userText, timeInfo);
+  if (instant) return instant;
+
   for (let i = 0; i < groqKeys.length; i++) {
     if (existing429.includes(i)) continue;
     const left = deadlineMs - Date.now();
-    if (left < 2200) break;
+    if (left < 2400) break;
     try {
       const ctx = [rollingMem ? `Memory: ${rollingMem}` : '', historyText ? `History:\n${historyText}` : '', `User: ${userText}`]
         .filter(Boolean)
@@ -672,14 +697,14 @@ async function buildBackupSearchQuery(userText, historyText, rollingMem, timeInf
           messages: [
             {
               role: 'system',
-              content: `Today is ${timeInfo.dateStr} (${timeInfo.year}). Convert the user's latest query using the memory/history into ONE concise English web search query (max 8 words) including "${timeInfo.year}" and "Bangladesh" if relevant. Output ONLY the search query.`
+              content: `Today is ${timeInfo.dateStr} (${timeInfo.year}). Convert the user's latest query into ONE concise English web search query (max 8 words) including "${timeInfo.year}" and "Bangladesh" if relevant. Output ONLY the search query.`
             },
             { role: 'user', content: ctx }
           ],
           max_tokens: 180,
           temperature: 0
         }),
-        signal: AbortSignal.timeout(Math.min(1600, left - 1000))
+        signal: AbortSignal.timeout(Math.min(1300, left - 1200))
       });
       if (!resp.ok) continue;
       const data = await resp.json();
@@ -697,7 +722,7 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
 
   for (let i = 0; i < tavilyKeys.length; i++) {
     const left = deadlineMs - Date.now();
-    if (left < 1600) break;
+    if (left < 1300) break;
     try {
       const resp = await fetch('https://api.tavily.com/search', {
         method: 'POST',
@@ -709,7 +734,7 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
           max_results: 4,
           include_answer: true
         }),
-        signal: AbortSignal.timeout(Math.min(2600, left - 500))
+        signal: AbortSignal.timeout(Math.min(2400, left - 400))
       });
 
       if (resp.status === 429 || resp.status === 432) {
@@ -741,10 +766,10 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
     ];
     for (const url of rssUrls) {
       const left = deadlineMs - Date.now();
-      if (left < 1400) break;
+      if (left < 1100) break;
       const resp = await fetch(url, {
         headers: { 'User-Agent': 'Mozilla/5.0' },
-        signal: AbortSignal.timeout(Math.min(1800, left - 400))
+        signal: AbortSignal.timeout(Math.min(1600, left - 300))
       });
       if (!resp.ok) continue;
       const xml = await resp.text();
@@ -764,20 +789,19 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
 
 async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlineMs) {
   const groq429 = [...existing429];
-  // Groq ফ্রি টিয়ারের সক্রিয় প্রোডাকশন মডেল
-  const models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+  const models = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
   let lastErr = 'ok';
 
   for (let i = 0; i < groqKeys.length; i++) {
     if (groq429.includes(i)) continue;
-    if (Date.now() >= deadlineMs - 1000) break;
+    if (Date.now() >= deadlineMs - 900) break;
     let hit429 = 0;
 
     for (const model of models) {
       let useEffort = true;
       for (let attempt = 0; attempt < 2; attempt++) {
         const left = deadlineMs - Date.now();
-        if (left < 1000) break;
+        if (left < 900) break;
         try {
           const payload = {
             model,
@@ -785,7 +809,7 @@ async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlin
               { role: 'system', content: sysPrompt },
               { role: 'user', content: userText }
             ],
-            max_tokens: 1200,
+            max_tokens: 1100,
             temperature: 0.3
           };
           if (useEffort) payload.reasoning_effort = 'low';
@@ -794,7 +818,7 @@ async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlin
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKeys[i]}` },
             body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(Math.min(4000, left - 150))
+            signal: AbortSignal.timeout(Math.min(3500, left - 100))
           });
 
           if (resp.status === 429) {
@@ -826,6 +850,10 @@ async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlin
   return { rawText: '', groqIdx: -1, groq429, lastErr };
 }
 
+function groqKeysCountSafe(hdr) {
+  return parseKeys(hdr).length;
+}
+
 async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
@@ -840,7 +868,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.6.1',
+        version: '3.6.2',
         dhaka_time: timeInfo.full
       })
     );
@@ -850,8 +878,10 @@ async function handler(req, res) {
     return res.status(405).send(JSON.stringify({ ok: false, reply: 'Method Not Allowed' }));
   }
 
-  // Vercel 10s হার্ড টাইমআউটের নিচে নিরাপদ বাজেট (HTTP 0 প্রতিরোধ)
-  const deadlineMs = Date.now() + 8600;
+  // মোট বাজেট 9.2s: Gemini সর্বোচ্চ 5.8s পাবে, যাতে Groq ব্যাকআপের জন্য সবসময় 3.4s রিজার্ভ থাকে
+  const startMs = Date.now();
+  const deadlineMs = startMs + 9200;
+  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 5800 : deadlineMs;
 
   try {
     const mode = String(req.headers['x-mode'] || 'text').toLowerCase();
@@ -897,7 +927,7 @@ async function handler(req, res) {
     if (geminiKeys.length > 0) {
       const gemPrompt = buildSystemPrompt(timeInfo, status, '', historyText, rollingMem, isAudio);
       const trySearchFirst = isAudio ? true : needsBackupSearch(userText, historyText, rollingMem);
-      const g = await askGeminiPrimary(gemPrompt, userText, cleanWav, geminiKeys, trySearchFirst, deadlineMs);
+      const g = await askGeminiPrimary(gemPrompt, userText, cleanWav, geminiKeys, trySearchFirst, geminiDeadlineMs);
       gemIdx = g.gemIdx;
       gem429 = g.gem429;
       gErr = g.lastErr;
@@ -914,14 +944,14 @@ async function handler(req, res) {
       }
     }
 
-    // লাইভ-সার্চ সেফটি নেট: লেটেস্ট নিউজ/প্রধানমন্ত্রী/কারেন্সি প্রশ্নে Gemini সার্চ স্কিপ করলে লাইভ ডেটা এনে রিফ্রেশ
+    // লাইভ-সার্চ সেফটি নেট: Gemini সার্চ স্কিপ করলে ইনস্ট্যান্ট লাইভ ডেটা এনে সঠিক ২০২৬ উত্তর রিফ্রেশ
     if (
       finalReply &&
       !finalReply.includes('[ACT:') &&
       searchSource === 'none' &&
       finalTranscript &&
       needsBackupSearch(finalTranscript, historyText, rollingMem) &&
-      Date.now() < deadlineMs - 2600
+      Date.now() < deadlineMs - 2000
     ) {
       const sq = await buildBackupSearchQuery(finalTranscript, historyText, rollingMem, timeInfo, groqKeys, groq429, deadlineMs);
       const sr = await runBackupSearch(sq, finalTranscript, timeInfo, tavilyKeys, deadlineMs);
@@ -952,11 +982,13 @@ async function handler(req, res) {
     }
 
     if (!finalReply && groqKeys.length > 0) {
+      let sttAttempted = false;
       if (isAudio && !userText && cleanWav) {
         const stt = await transcribeWithGroq(cleanWav, groqKeys, deadlineMs);
         userText = stt.text;
         groqIdx = stt.groqIdx;
         groq429 = stt.groq429;
+        sttAttempted = stt.sttAttempted;
       }
 
       if (userText) {
@@ -985,14 +1017,14 @@ async function handler(req, res) {
             engine = 'groq';
           }
         }
-      } else if (isAudio) {
+      } else if (isAudio && sttAttempted) {
         return res.status(200).send(
           JSON.stringify({
             ok: false,
             transcript: '',
             mem: rollingMem,
             reply: '[CONFUSED] কথাটা পরিষ্কার শুনতে পাইনি, আরেকবার বলো তো।',
-            engine: 'none',
+            engine: 'stt-empty',
             gemIdx,
             groqIdx,
             tavIdx: -1,
@@ -1002,12 +1034,14 @@ async function handler(req, res) {
             tav429: []
           })
         );
+      } else if (isAudio) {
+        qErr = 'stt-to';
       }
     }
 
     if (!finalReply) {
       engine = `err(g:${gErr},q:${qErr})`;
-      finalReply = '[SAD] এপিআই কী-এর লিমিট শেষ বা সার্ভার ব্যস্ত, আরেকবার চেষ্টা করো।';
+      finalReply = '[SAD] সার্ভার ব্যস্ত আছে, আরেকবার বলো তো।';
     }
 
     return res.status(200).send(
