@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.6.5 — Part 1: Fast Zero-Timeout Audio + Zero-Hindi Lock + Exact Clock/Offset Guard + Dual-Reminder Ready
+// IMBOT Cloud Engine v3.6.6 — Verified Part 1: Fixed Bangla Danda Bug + Full Gemini Audio Budget + Safe Time Guard
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -23,7 +23,8 @@ const IMA_STEP_TABLE = [
   15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
 ];
 
-const HAS_DEVANAGARI = /[\u0900-\u097F]/;
+// বাংলা দাঁড়ি (। U+0964 ও ॥ U+0965) বাদ দিয়ে শুধু হিন্দি/দেবনগরী অক্ষর ধরার রেজেক্স
+const HAS_HINDI_SCRIPT = /[\u0900-\u0963\u0966-\u097F]/;
 
 function formatTime12Bn(h24, minNum) {
   const h = ((h24 % 24) + 24) % 24;
@@ -35,6 +36,18 @@ function formatTime12Bn(h24, minNum) {
   else if (h >= 15 && h < 18) bnPeriod = 'বিকাল';
   else if (h >= 18 && h < 20) bnPeriod = 'সন্ধ্যা';
   return m === 0 ? `${bnPeriod} ${h12}টা` : `${bnPeriod} ${h12}টা ${m} মিনিট`;
+}
+
+function formatTime12BnAt(h24, minNum) {
+  const h = ((h24 % 24) + 24) % 24;
+  const m = Math.max(0, Math.min(59, minNum));
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  let bnPeriod = 'রাত';
+  if (h >= 5 && h < 12) bnPeriod = 'সকাল';
+  else if (h >= 12 && h < 15) bnPeriod = 'দুপুর';
+  else if (h >= 15 && h < 18) bnPeriod = 'বিকাল';
+  else if (h >= 18 && h < 20) bnPeriod = 'সন্ধ্যা';
+  return m === 0 ? `${bnPeriod} ${h12}টায়` : `${bnPeriod} ${h12}টা ${m} মিনিটে`;
 }
 
 function getDhakaTimeInfo() {
@@ -183,41 +196,29 @@ function normalizeToCleanPcmWav(rawBuf) {
   for (let i = 0; i < samples.length; i++) mean += samples[i];
   mean /= samples.length;
 
-  const filtered = new Float32Array(samples.length);
-  let prevX = samples[0] - mean;
-  let prevY = 0;
-  const hpAlpha = sampleRate <= 12500 ? 0.945 : 0.96;
-  for (let i = 0; i < samples.length; i++) {
-    const x = samples[i] - mean;
-    const y = x - prevX + hpAlpha * prevY;
-    prevX = x;
-    prevY = y;
-    filtered[i] = y;
-  }
-
-  const skip = Math.min(filtered.length, Math.floor(sampleRate * 0.04));
+  const skip = Math.min(samples.length, Math.floor(sampleRate * 0.05));
   let sumSq = 0;
   let activeCnt = 0;
-  for (let i = skip; i < filtered.length; i++) {
-    const v = filtered[i];
-    if (Math.abs(v) > 70) {
+  for (let i = skip; i < samples.length; i++) {
+    const v = samples[i] - mean;
+    if (Math.abs(v) > 85) {
       sumSq += v * v;
       activeCnt++;
     }
   }
 
   let gain = 1.0;
-  if (activeCnt > 160) {
+  if (activeCnt > 200) {
     const rms = Math.sqrt(sumSq / activeCnt);
-    if (rms > 30) {
-      gain = 5400 / rms;
-      if (gain > 12.0) gain = 12.0;
+    if (rms > 40) {
+      gain = 4800 / rms;
+      if (gain > 10.0) gain = 10.0;
       if (gain < 0.7) gain = 0.7;
     }
   }
 
-  for (let i = 0; i < filtered.length; i++) {
-    const scaled = (filtered[i] * gain) / 30000;
+  for (let i = 0; i < samples.length; i++) {
+    const scaled = ((samples[i] - mean) * gain) / 30000;
     const soft = Math.tanh(scaled) * 30000;
     samples[i] = Math.max(-32767, Math.min(32767, Math.round(soft)));
   }
@@ -456,8 +457,41 @@ function parseExactOrOffsetSchedule(heardText, timeInfo) {
   if (!src) return null;
   const pad = (n) => String(n).padStart(2, '0');
 
+  // ১. আগে আপেক্ষিক সময় ("৫ মিনিট পরে", "১ ঘণ্টা পর") চেক, যাতে "একটা রিমাইন্ডার"-এর সাথে না গোলায়
+  const relHrRe  = new RegExp(`${NUM_WORD_PAT}\\s*(?:ঘণ্টা|ঘন্টা|hour|hours|hr|hrs)\\s*(?:পর|পরে|later|from\\s*now)`);
+  const relMinRe = new RegExp(`${NUM_WORD_PAT}\\s*(?:মিনিট|min|mins|minute|minutes)\\s*(?:পর|পরে|later|from\\s*now)`);
+  const relHrM   = src.match(relHrRe);
+  const relMinM  = src.match(relMinRe);
+
+  let addMin = 0;
+  let foundRel = false;
+  if (relHrM) {
+    const v = parseNumberWordOrDigit(relHrM[1]);
+    if (v !== null && v > 0) { addMin += Math.round(v * 60); foundRel = true; }
+  }
+  if (relMinM) {
+    const v = parseNumberWordOrDigit(relMinM[1]);
+    if (v !== null && v > 0) { addMin += Math.round(v); foundRel = true; }
+  }
+  if (foundRel && addMin > 0 && addMin <= 1440) {
+    const td = new Date(timeInfo.dhakaMs + addMin * 60 * 1000);
+    const yyyy = td.getUTCFullYear();
+    const mo = pad(td.getUTCMonth() + 1);
+    const da = pad(td.getUTCDate());
+    const hh = td.getUTCHours();
+    const mm = td.getUTCMinutes();
+    return {
+      kind: 'relative',
+      dateStr: `${yyyy}-${mo}-${da}`,
+      hh,
+      mm,
+      time24: `${pad(hh)}:${pad(mm)}`
+    };
+  }
+
+  // ২. নির্দিষ্ট ঘড়ির সময় ("এগারোটা ১০ মিনিটে", "সকাল ৭টায়", "11:10") — "একটা রিমাইন্ডার" ইগনোর করবে
   const clockRe = new RegExp(
-    `(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\\s*)?(?:(সাড়ে|সাড়ে|সোয়া|সোয়া|পৌনে)\\s*)?${NUM_WORD_PAT}\\s*(?:টা|টায়|টায়|টার|ট)(?:\\s*${NUM_WORD_PAT}\\s*(?:মিনিট|মিনিটে|মিনিটের|মি\\.?))?(?:\\s*(am|pm))?`
+    `(?:^|[\\s,।?!-])(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\\s*)?(?:(সাড়ে|সাড়ে|সোয়া|সোয়া|পৌনে)\\s*)?${NUM_WORD_PAT}\\s*(?:টায়|টায়|টার|টা(?!\\s*(?:রিমাইন্ডার|অ্যালার্ম|এলার্ম|টাইমার|কাজ|মেসেজ|কল|নোট|গেম|reminder|alarm)))(?![\\u0980-\\u09FF])(?:\\s*${NUM_WORD_PAT}\\s*(?:মিনিট|মিনিটে|মিনিটের|মি\\.?))?(?:\\s*(am|pm))?`
   );
   const digitClockRe = /(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\s*)?(\d{1,2})\s*:\s*(\d{2})(?:\s*(am|pm))?/;
 
@@ -541,37 +575,6 @@ function parseExactOrOffsetSchedule(heardText, timeInfo) {
     };
   }
 
-  const relHrRe  = new RegExp(`${NUM_WORD_PAT}\\s*(?:ঘণ্টা|ঘন্টা|hour|hours|hr|hrs)\\s*(?:পর|পরে|later|from\\s*now)`);
-  const relMinRe = new RegExp(`${NUM_WORD_PAT}\\s*(?:মিনিট|min|mins|minute|minutes)\\s*(?:পর|পরে|later|from\\s*now)`);
-  const relHrM   = src.match(relHrRe);
-  const relMinM  = src.match(relMinRe);
-
-  let addMin = 0;
-  let foundRel = false;
-  if (relHrM) {
-    const v = parseNumberWordOrDigit(relHrM[1]);
-    if (v !== null && v > 0) { addMin += Math.round(v * 60); foundRel = true; }
-  }
-  if (relMinM) {
-    const v = parseNumberWordOrDigit(relMinM[1]);
-    if (v !== null && v > 0) { addMin += Math.round(v); foundRel = true; }
-  }
-  if (foundRel && addMin > 0 && addMin <= 1440) {
-    const td = new Date(timeInfo.dhakaMs + addMin * 60 * 1000);
-    const yyyy = td.getUTCFullYear();
-    const mo = pad(td.getUTCMonth() + 1);
-    const da = pad(td.getUTCDate());
-    const hh = td.getUTCHours();
-    const mm = td.getUTCMinutes();
-    return {
-      kind: 'relative',
-      dateStr: `${yyyy}-${mo}-${da}`,
-      hh,
-      mm,
-      time24: `${pad(hh)}:${pad(mm)}`
-    };
-  }
-
   return null;
 }
 
@@ -607,8 +610,7 @@ function fixAlarmReminderTimeGuard(reply, heardText, timeInfo) {
   }
 
   if (sched.kind === 'exact' && /(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/.test(r)) {
-    const exactBn = `${formatTime12Bn(sched.hh, sched.mm)}-এ`;
-    r = r.replace(/(?:\S+\s+)?(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/, exactBn);
+    r = r.replace(/(?:\S+\s+)?(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/, formatTime12BnAt(sched.hh, sched.mm));
   }
 
   return r;
@@ -636,7 +638,7 @@ function sanitizeReminderTag(reply, supportsDualRem) {
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 56);
-    if (!bnTxt || HAS_DEVANAGARI.test(bnTxt)) {
+    if (!bnTxt || HAS_HINDI_SCRIPT.test(bnTxt)) {
       return `[ACT:REM:${datePart}:${timePart}:${oledTxt}]`;
     }
     return `[ACT:REM:${datePart}:${timePart}:${oledTxt}|${bnTxt}]`;
@@ -770,12 +772,12 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
   let lastErr = 'ok';
 
   for (let i = 0; i < geminiKeys.length; i++) {
-    if (Date.now() >= geminiDeadlineMs - 800) break;
+    if (Date.now() >= geminiDeadlineMs - 900) break;
     let hitPlain429 = 0;
 
     for (let mIdx = 0; mIdx < models.length; mIdx++) {
       const model = models[mIdx];
-      if (Date.now() >= geminiDeadlineMs - 800) break;
+      if (Date.now() >= geminiDeadlineMs - 900) break;
 
       const parts = wavBuffer
         ? [
@@ -784,23 +786,20 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
           ]
         : [{ text: `${sysPrompt}\n\nUser says: ${userText}` }];
 
-      // 0 = thinkingBudget:0 (Gemini 2.5 ফাস্ট), 1 = thinkingLevel:MINIMAL (Gemini 3 ফাস্ট), 2 = default
-      let thinkMode = 0;
+      let useThinkCfg = true;
 
       for (const useSearch of toolModes) {
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let attempt = 0; attempt < 2; attempt++) {
           const left = geminiDeadlineMs - Date.now();
-          if (left < 800) break;
+          if (left < 900) break;
 
-          const baseCap = mIdx === 0 ? (useSearch ? 3600 : 3400) : (useSearch ? 2800 : 2300);
+          const baseCap = mIdx === 0 ? (useSearch ? 4400 : 4800) : 2600;
           const callTimeout = Math.min(baseCap, left);
 
           try {
-            const genCfg = { maxOutputTokens: 900, temperature: 0.2 };
-            if (thinkMode === 0) {
-              genCfg.thinkingConfig = { thinkingBudget: 0 };
-            } else if (thinkMode === 1) {
-              genCfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+            const genCfg = { maxOutputTokens: 850 };
+            if (useThinkCfg) {
+              genCfg.thinkingConfig = { thinkingLevel: 'LOW' };
             }
 
             const bodyObj = {
@@ -828,8 +827,8 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
               break;
             }
             if (resp.status === 400) {
-              if (thinkMode < 2) {
-                thinkMode++;
+              if (useThinkCfg) {
+                useThinkCfg = false;
                 continue;
               }
               lastErr = useSearch ? '400g' : '400';
@@ -862,6 +861,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
                 lastErr: 'ok'
               };
             }
+            lastErr = 'empty';
             break;
           } catch (_) {
             lastErr = 'to';
@@ -879,16 +879,18 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
 
 async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
   const groq429 = [];
-  // ফাস্ট টার্বো আগে (~0.7s) যাতে কখনোই stt-to না হয়, ফেল করলে ফুল v3 ব্যাকআপ
-  const models = ['whisper-large-v3-turbo', 'whisper-large-v3'];
+  // হাতে পর্যাপ্ত সময় থাকলে (>=4.2s) ফুল whisper-large-v3 আগে, কম সময় থাকলে ফাস্ট turbo আগে
+  const models = (deadlineMs - Date.now() >= 4200)
+    ? ['whisper-large-v3', 'whisper-large-v3-turbo']
+    : ['whisper-large-v3-turbo', 'whisper-large-v3'];
   let sttAttempted = false;
 
   for (let i = 0; i < groqKeys.length; i++) {
-    if (Date.now() >= deadlineMs - 1000) break;
+    if (Date.now() >= deadlineMs - 900) break;
     let hit429 = 0;
     for (const model of models) {
       const left = deadlineMs - Date.now();
-      if (left < 1000) break;
+      if (left < 900) break;
       try {
         const form = new FormData();
         form.append('file', new Blob([cleanWavBuf], { type: 'audio/wav' }), 'audio.wav');
@@ -900,7 +902,7 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
           'ইমবট, রিমাইন্ডার সেট করো, টেক্সট লিখবা পড়া আছে, বাইরে যাওয়া লাগবে, ওষুধ খাওয়া, এগারোটা পাঁচ মিনিটে, এগারোটা দশ মিনিটে, সকাল, দুপুর, বিকাল, রাত, পাঁচ মিনিট পরে, অ্যালার্ম দাও, প্রতিদিন, ফ্লিপ ক্লক, ডেস্ক ক্লক, গুড নাইট, টিকট্যাকটো খেলি, টাইমার, ফোকাস মোড।'
         );
 
-        const capMs = model === 'whisper-large-v3-turbo' ? 2200 : 2500;
+        const capMs = model === 'whisper-large-v3' ? 2400 : 1600;
         const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${groqKeys[i]}` },
@@ -988,7 +990,7 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
           max_results: 4,
           include_answer: true
         }),
-        signal: AbortSignal.timeout(Math.min(2300, left - 400))
+        signal: AbortSignal.timeout(Math.min(2200, left - 400))
       });
 
       if (resp.status === 429 || resp.status === 432) {
@@ -1023,7 +1025,7 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
       if (left < 1100) break;
       const resp = await fetch(url, {
         headers: { 'User-Agent': 'Mozilla/5.0' },
-        signal: AbortSignal.timeout(Math.min(1500, left - 300))
+        signal: AbortSignal.timeout(Math.min(1400, left - 300))
       });
       if (!resp.ok) continue;
       const xml = await resp.text();
@@ -1043,22 +1045,21 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
 
 async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlineMs) {
   const groq429 = [...existing429];
-  // সময় কম থাকলে (< 2.5s) সরাসরি ফাস্ট 20b আগে চালাবে যাতে টাইমআউট না হয়
-  const models = (deadlineMs - Date.now() < 2500)
+  const models = (deadlineMs - Date.now() < 2400)
     ? ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']
     : ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
   let lastErr = 'ok';
 
   for (let i = 0; i < groqKeys.length; i++) {
     if (groq429.includes(i)) continue;
-    if (Date.now() >= deadlineMs - 800) break;
+    if (Date.now() >= deadlineMs - 700) break;
     let hit429 = 0;
 
     for (const model of models) {
       let useEffort = true;
       for (let attempt = 0; attempt < 2; attempt++) {
         const left = deadlineMs - Date.now();
-        if (left < 800) break;
+        if (left < 700) break;
         try {
           const payload = {
             model,
@@ -1075,7 +1076,7 @@ async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlin
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKeys[i]}` },
             body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(Math.min(3000, left - 100))
+            signal: AbortSignal.timeout(Math.min(2800, left - 100))
           });
 
           if (resp.status === 429) {
@@ -1125,7 +1126,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.6.5',
+        version: '3.6.6',
         dhaka_time: timeInfo.full
       })
     );
@@ -1137,7 +1138,7 @@ async function handler(req, res) {
 
   const startMs = Date.now();
   const deadlineMs = startMs + 9400;
-  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 5500 : deadlineMs;
+  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 6800 : deadlineMs;
 
   try {
     const mode = String(req.headers['x-mode'] || 'text').toLowerCase();
@@ -1181,7 +1182,7 @@ async function handler(req, res) {
     let gErr = 'no-key';
     let qErr = 'no-key';
 
-    // ১. ফাস্ট Gemini (সার্চ ছাড়া আগে সরাসরি অডিও শুনবে)
+    // ১. সরাসরি ফাস্ট Gemini (সার্চ ছাড়া, পূর্ণ ৬.৮ সেকেন্ড বাজেট)
     if (geminiKeys.length > 0) {
       const gemPrompt = buildSystemPrompt(timeInfo, status, '', historyText, rollingMem, isAudio, supportsDualRem);
       const trySearchFirst = isAudio ? false : needsBackupSearch(userText, historyText, rollingMem);
@@ -1192,17 +1193,22 @@ async function handler(req, res) {
 
       if (g.rawText) {
         const parsed = parseStructuredOutput(g.rawText, userText, rollingMem);
-        if (parsed.reply && !HAS_DEVANAGARI.test(parsed.reply)) {
-          finalTranscript = parsed.heard || userText;
-          finalReply = enforceBalancedCommandGuard(parsed.reply, finalTranscript, timeInfo, supportsDualRem);
-          finalMem = parsed.mem || rollingMem;
-          engine = 'gemini';
-          searchSource = g.searchSource;
+        if (parsed.reply) {
+          const hasBangla = /[\u0980-\u09FF]/.test(parsed.reply);
+          if (!HAS_HINDI_SCRIPT.test(parsed.reply) || hasBangla) {
+            finalTranscript = parsed.heard || userText;
+            finalReply = enforceBalancedCommandGuard(parsed.reply, finalTranscript, timeInfo, supportsDualRem);
+            finalMem = parsed.mem || rollingMem;
+            engine = 'gemini';
+            searchSource = g.searchSource;
+          } else {
+            gErr = 'hi';
+          }
         }
       }
     }
 
-    // ২. লাইভ তথ্য লাগলে তবেই দ্রুত ওয়েব সার্চ রিফ্রেশ
+    // ২. লাইভ তথ্য লাগলে তবেই ওয়েব সার্চ রিফ্রেশ
     if (
       finalReply &&
       !finalReply.includes('[ACT:') &&
@@ -1218,7 +1224,7 @@ async function handler(req, res) {
         const rg = await askGeminiPrimary(searchPrompt, finalTranscript, null, [geminiKeys[gemIdx]], true, deadlineMs);
         if (rg.rawText && rg.searchSource === 'google') {
           const reparsed = parseStructuredOutput(rg.rawText, finalTranscript, finalMem);
-          if (reparsed.reply && !HAS_DEVANAGARI.test(reparsed.reply)) {
+          if (reparsed.reply && (!HAS_HINDI_SCRIPT.test(reparsed.reply) || /[\u0980-\u09FF]/.test(reparsed.reply))) {
             finalReply = enforceBalancedCommandGuard(reparsed.reply, finalTranscript, timeInfo, supportsDualRem);
             finalMem = reparsed.mem || finalMem;
             searchSource = 'google';
@@ -1246,7 +1252,7 @@ async function handler(req, res) {
           }
           if (refreshedRaw) {
             const reparsed = parseStructuredOutput(refreshedRaw, finalTranscript, finalMem);
-            if (reparsed.reply && !HAS_DEVANAGARI.test(reparsed.reply)) {
+            if (reparsed.reply && (!HAS_HINDI_SCRIPT.test(reparsed.reply) || /[\u0980-\u09FF]/.test(reparsed.reply))) {
               finalReply = enforceBalancedCommandGuard(reparsed.reply, finalTranscript, timeInfo, supportsDualRem);
               finalMem = reparsed.mem || finalMem;
               searchSource = sr.source;
@@ -1257,7 +1263,7 @@ async function handler(req, res) {
       }
     }
 
-    // ৩. ফাস্ট Groq ব্যাকআপ (হাতে ৩.৯ সেকেন্ড নিশ্চিত থাকবে)
+    // ৩. Gemini ব্যর্থ বা 429 হলেই কেবল Groq ব্যাকআপ
     if (!finalReply && groqKeys.length > 0) {
       let sttAttempted = false;
       if (isAudio && !userText && cleanWav) {
@@ -1292,6 +1298,7 @@ async function handler(req, res) {
             finalReply = enforceBalancedCommandGuard(parsed.reply, finalTranscript, timeInfo, supportsDualRem);
             finalMem = parsed.mem || rollingMem;
             engine = 'groq';
+            if (geminiKeys.length > 0) searchSource = `${searchSource}|g:${gErr}`;
           }
         }
       } else if (isAudio && sttAttempted) {
@@ -1305,7 +1312,7 @@ async function handler(req, res) {
             gemIdx,
             groqIdx,
             tavIdx: -1,
-            search: 'none',
+            search: `none|g:${gErr}`,
             gem429,
             groq429,
             tav429: []
