@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.6.6 — Verified Part 1: Fixed Bangla Danda Bug + Full Gemini Audio Budget + Safe Time Guard
+// IMBOT Cloud Engine v3.7.0 — Full Audited Part 1: Fast Zero-Think Gemini + Universal Clock/Counter Parser + Tag-Reply Time Sync
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -23,31 +23,58 @@ const IMA_STEP_TABLE = [
   15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
 ];
 
-// বাংলা দাঁড়ি (। U+0964 ও ॥ U+0965) বাদ দিয়ে শুধু হিন্দি/দেবনগরী অক্ষর ধরার রেজেক্স
-const HAS_HINDI_SCRIPT = /[\u0900-\u0963\u0966-\u097F]/;
+// বাংলা দাঁড়ি (। U+0964, ॥ U+0965) বাদ দিয়ে শুধু হিন্দি/দেবনগরী অক্ষর শনাক্তকরণ
+const HINDI_CHAR_RE = /[\u0900-\u0963\u0966-\u097F]/g;
+const HAS_BANGLA_RE = /[\u0980-\u09FF]/;
+
+// মডেল অনুযায়ী সঠিক থিংকিং কনফিগ ক্যাশ (0=thinkingBudget:0, 1=thinkingLevel:MINIMAL, 2=none)
+const modelThinkCache = {};
+
+function isCorruptedHindi(text) {
+  const s = String(text || '');
+  const matches = s.match(HINDI_CHAR_RE);
+  if (!matches || matches.length === 0) return false;
+  if (!HAS_BANGLA_RE.test(s)) return true;
+  return matches.length >= 3;
+}
+
+function enToBnDigits(str) {
+  const bn = '০১২৩৪৫৬৭৮৯';
+  return String(str || '').replace(/[0-9]/g, (d) => bn[parseInt(d, 10)]);
+}
+
+function bnToEnDigits(str) {
+  const bn = '০১২৩৪৫৬৭৮৯';
+  return String(str || '').replace(/[০-৯]/g, (d) => String(bn.indexOf(d)));
+}
+
+function getBnPeriod(h24) {
+  const h = ((h24 % 24) + 24) % 24;
+  if (h >= 5 && h < 12) return 'সকাল';
+  if (h >= 12 && h < 15) return 'দুপুর';
+  if (h >= 15 && h < 18) return 'বিকাল';
+  if (h >= 18 && h < 20) return 'সন্ধ্যা';
+  return 'রাত';
+}
 
 function formatTime12Bn(h24, minNum) {
   const h = ((h24 % 24) + 24) % 24;
   const m = Math.max(0, Math.min(59, minNum));
   const h12 = h % 12 === 0 ? 12 : h % 12;
-  let bnPeriod = 'রাত';
-  if (h >= 5 && h < 12) bnPeriod = 'সকাল';
-  else if (h >= 12 && h < 15) bnPeriod = 'দুপুর';
-  else if (h >= 15 && h < 18) bnPeriod = 'বিকাল';
-  else if (h >= 18 && h < 20) bnPeriod = 'সন্ধ্যা';
-  return m === 0 ? `${bnPeriod} ${h12}টা` : `${bnPeriod} ${h12}টা ${m} মিনিট`;
+  const p = getBnPeriod(h);
+  return m === 0
+    ? `${p} ${enToBnDigits(h12)}টা`
+    : `${p} ${enToBnDigits(h12)}টা ${enToBnDigits(m)} মিনিট`;
 }
 
 function formatTime12BnAt(h24, minNum) {
   const h = ((h24 % 24) + 24) % 24;
   const m = Math.max(0, Math.min(59, minNum));
   const h12 = h % 12 === 0 ? 12 : h % 12;
-  let bnPeriod = 'রাত';
-  if (h >= 5 && h < 12) bnPeriod = 'সকাল';
-  else if (h >= 12 && h < 15) bnPeriod = 'দুপুর';
-  else if (h >= 15 && h < 18) bnPeriod = 'বিকাল';
-  else if (h >= 18 && h < 20) bnPeriod = 'সন্ধ্যা';
-  return m === 0 ? `${bnPeriod} ${h12}টায়` : `${bnPeriod} ${h12}টা ${m} মিনিটে`;
+  const p = getBnPeriod(h);
+  return m === 0
+    ? `${p} ${enToBnDigits(h12)}টায়`
+    : `${p} ${enToBnDigits(h12)}টা ${enToBnDigits(m)} মিনিটে`;
 }
 
 function getDhakaTimeInfo() {
@@ -196,22 +223,22 @@ function normalizeToCleanPcmWav(rawBuf) {
   for (let i = 0; i < samples.length; i++) mean += samples[i];
   mean /= samples.length;
 
-  const skip = Math.min(samples.length, Math.floor(sampleRate * 0.05));
+  const skip = Math.min(samples.length, Math.floor(sampleRate * 0.04));
   let sumSq = 0;
   let activeCnt = 0;
   for (let i = skip; i < samples.length; i++) {
     const v = samples[i] - mean;
-    if (Math.abs(v) > 85) {
+    if (Math.abs(v) > 80) {
       sumSq += v * v;
       activeCnt++;
     }
   }
 
   let gain = 1.0;
-  if (activeCnt > 200) {
+  if (activeCnt > 180) {
     const rms = Math.sqrt(sumSq / activeCnt);
-    if (rms > 40) {
-      gain = 4800 / rms;
+    if (rms > 35) {
+      gain = 5000 / rms;
       if (gain > 10.0) gain = 10.0;
       if (gain < 0.7) gain = 0.7;
     }
@@ -246,7 +273,7 @@ function normalizeToCleanPcmWav(rawBuf) {
 
 function buildSystemPrompt(timeInfo, status, searchContext, historyText, rollingMem, isNativeAudio, supportsDualRem) {
   const remFormatRule = supportsDualRem
-    ? `- [ACT:REM:YYYY-MM-DD:HH:MM:SHORT_BANGLISH|শুদ্ধ বাংলা টেক্সট] one-time reminder (24h HH:MM inside tag). Left of "|" is clean readable Banglish/English max 26 chars for OLED screen; right of "|" is natural Bangla max 50 chars for TTS voice. Example: [ACT:REM:${timeInfo.dateStr}:23:10:Pora ache|পড়া আছে] রাত ১১টা ১০ মিনিটে পড়া আছে রিমাইন্ডার সেট করেছি।
+    ? `- [ACT:REM:YYYY-MM-DD:HH:MM:SHORT_BANGLISH|শুদ্ধ বাংলা টেক্সট] one-time reminder (24h HH:MM inside tag). Left of "|" is clean ASCII Banglish/English max 26 chars for OLED; right of "|" is natural Bangla max 50 chars for TTS voice. Example: [ACT:REM:${timeInfo.dateStr}:23:10:Pora ache|পড়া আছে] রাত ১১টা ১০ মিনিটে পড়া আছে রিমাইন্ডার সেট করেছি।
 - [ACT:REM:DAILY:HH:MM:SHORT_BANGLISH|শুদ্ধ বাংলা টেক্সট] repeating daily reminder ONLY if user says প্রতিদিন/রোজ/daily.`
     : `- [ACT:REM:YYYY-MM-DD:HH:MM:SHORT_BANGLISH] one-time reminder (24h HH:MM inside tag; SHORT_BANGLISH in clean ASCII Banglish/English max 28 chars, e.g. [ACT:REM:${timeInfo.dateStr}:23:10:Pora ache] রাত ১১টা ১০ মিনিটে পড়া আছে রিমাইন্ডার সেট করেছি।).
 - [ACT:REM:DAILY:HH:MM:SHORT_BANGLISH] repeating daily reminder ONLY if user says প্রতিদিন/রোজ/daily.`;
@@ -254,25 +281,25 @@ function buildSystemPrompt(timeInfo, status, searchContext, historyText, rolling
   return `You are IMBOT (ইমবট), a smart, warm, accurate Bangla desktop AI robot for users in Bangladesh.
 
 STRICT LANGUAGE, IDENTITY & TONE RULES:
-1) BANGLA SCRIPT LOCK (CRITICAL): The user is from Bangladesh speaking Bangladeshi Bangla (sometimes mixing English words like Flip Clock, reminder, alarm, timer, text, brightness, OLED, Tic-Tac-Toe). NEVER transcribe or output Hindi / Devanagari script (देवनागरी like यार, पांच, करो) in HEARD or REPLY! ALWAYS write Bangla speech in standard Bengali script (বাংলা অক্ষর).
+1) BANGLA SCRIPT LOCK: The user speaks Bangladeshi Bangla (sometimes mixing English words like Flip Clock, reminder, alarm, timer, text, brightness, OLED, Tic-Tac-Toe). NEVER output Hindi / Devanagari script (देवनागरी) in HEARD or REPLY! ALWAYS write Bangla speech in Bengali script (বাংলা অক্ষর).
 2) Your name is ইমবট (IMBOT). If asked your name ("তোমার নাম কী"), reply ONLY with your name like "আমার নাম ইমবট।" — NEVER mention your creator unless explicitly asked.
 3) ONLY if explicitly asked who made/created/built you ("তোমাকে কে বানিয়েছে", "তোমার নির্মাতা কে", "মেকার কে"), answer: আমাকে আল ইমরান বানিয়েছেন।
 4) Always speak in natural, friendly, conversational Bangla using "তুমি / বলো". NEVER use formal "আপনি / বলুন" and NEVER use the words "বাডি" or "বন্ধু".
-5) ${isNativeAudio ? 'Listen carefully to the full user audio. Understand Bangladeshi Bangla speech naturally (e.g. "রিমাইন্ডার সেট করো", "টেক্সট লিখবা পড়া আছে", "বাইরে যাওয়া লাগবে", "এগারোটা দশ মিনিটে", "ফ্লিপ ক্লক").' : 'User input may have minor STT typos (e.g. "আগ্রাটা" = "এগারোটা", "কারিমিন্ডা" = "রিমাইন্ডার", "ওলেট বানা" = "OLED ব্যানারে", "ফিলিপ ক্লক" = "ফ্লিপ ক্লক"). Infer the true intended meaning accurately.'}
-6) EXACT TIME vs RELATIVE TIME RULE (CRITICAL):
+5) ${isNativeAudio ? 'Listen carefully to the full user audio from start to finish. Understand Bangladeshi Bangla speech naturally (e.g. "রিমাইন্ডার সেট করো", "টেক্সটে লিখবা পড়া আছে", "বাইরে যাওয়া লাগবে", "ছয়টা একত্রিশ মিনিটে", "ফ্লিপ ক্লক").' : 'User input may have minor STT typos (e.g. "স্যাইটা" = "ছয়টা", "কারিমিন্ডা" = "রিমাইন্ডার", "ওলেট বানা" = "OLED ব্যানারে", "ফিলিপ ক্লক" = "ফ্লিপ ক্লক"). Infer the true intended meaning accurately.'}
+6) EXACT TIME vs RELATIVE TIME RULE:
    - Current Dhaka Time is ${timeInfo.full}.
-   - If the user names a CLOCK TIME like "এগারোটা পাঁচ মিনিটে" or "১১টা ১০-এ" or "সকাল ৭টায়": set that EXACT clock time (e.g. 23:05, 23:10, 07:00). If সকাল/দুপুর/বিকাল/রাত is omitted, pick the NEXT upcoming occurrence after ${timeInfo.time24}. In REPLY, ALWAYS state that exact 12-hour clock time — NEVER say "৫ মিনিট পরে"!
-   - ONLY if the user explicitly says "পরে / পর / after / in X minutes" (like "৫ মিনিট পরে"): ADD that duration to ${timeInfo.time24}, and say "৫ মিনিট পরে..." in REPLY.
-   - ALWAYS speak time in 12-hour Bangla format like "${timeInfo.time12Bn}". NEVER speak 24-hour numbers like ২২টা or ২৩টা!
-7) REMINDER TEXT EXTRACTION RULE: When the user says "টেক্সটে লিখবা X" or "লিখবা X" or "X-এর রিমাইন্ডার দাও", extract ONLY the clean core task X (e.g. "Pora ache", "Baire jaoa lagbe", "Oshudh khaoa"). NEVER include command words like "text likhba", "reminder", "set koro", or broken syllables as the reminder label!
-8) Use Rolling Memory and Recent Conversation below for seamless follow-ups.
-9) LIVE FACT RULE (${timeInfo.dateStr}): Trust ONLY the LIVE WEB SEARCH RESULTS below for ${timeInfo.year} politics, leaders, news, currency rates, gold prices, product prices, or sports scores!
+   - If the user names a CLOCK TIME (like "৬টা ৩১ মিনিটে", "১১টা ৫-এ", "সকাল ৭টায়"): set that EXACT 24h HH:MM in the tag. If সকাল/দুপুর/বিকাল/রাত is omitted, pick the NEXT upcoming occurrence after ${timeInfo.time24}. In REPLY, ALWAYS speak that exact 12-hour Bangla time (e.g. "সন্ধ্যা ৬টা ৩১ মিনিটে...") — NEVER say "৫ মিনিট পরে"!
+   - ONLY if the user says "পরে / পর / after / in X minutes": ADD that duration to ${timeInfo.time24}, and say "X মিনিট পরে..." in REPLY.
+   - ALWAYS speak time in 12-hour Bangla format like "${timeInfo.time12Bn}". NEVER speak 24-hour numbers like ১৮টা or ২৩টা!
+7) REMINDER TEXT RULE: Extract ONLY the clean core task (e.g. "Pora ache", "Baire jaowa lagbe", "Oshudh khaowa"). NEVER include command words like "text likhba", "reminder", "set koro".
+8) Use Rolling Memory and Recent Conversation below for follow-ups.
+9) LIVE FACT RULE (${timeInfo.dateStr}): Trust ONLY LIVE WEB SEARCH RESULTS below for ${timeInfo.year} politics, leaders, news, currency rates, gold prices, product prices, or sports scores.
 10) LENGTH RULE: Keep normal replies crisp in 1-2 short natural Bangla sentences. For stories (গল্প), poems (কবিতা), riddles, jokes, or detailed explanations, give a complete smooth Bangla response (4-8 concise sentences).
 11) Never output markdown symbols (*, #, **, backticks, bullets) in REPLY. Plain clean spoken Bangla only.
 12) Device Status: City=${status.city}, Weather=${status.weather}, Battery=${status.bat}, Volume=${status.vol}%, Brightness=${status.bright}%.
 ${rollingMem ? `\nROLLING KEY MEMORY:\n${rollingMem}\n` : ''}${historyText ? `\nRECENT CONVERSATION:\n${historyText}\n` : ''}${searchContext ? `\nLIVE WEB SEARCH RESULTS (${timeInfo.dateStr} — TRUST THESE):\n${searchContext}\n` : ''}
 COMMAND TAGS — Put the EXACT tag at the very start of REPLY ONLY when the user genuinely wants that device action (followed by a brief friendly Bangla confirmation):
-- [ACT:ALARM:YYYY-MM-DD:HH:MM:ONCE] one-time alarm (24h HH:MM inside tag). Today=${timeInfo.dateStr}, Tomorrow=${timeInfo.tomorrowStr}. সকাল/ভোর=AM, দুপুর=12-16, বিকাল/সন্ধ্যা=PM, রাত ১-৪=01:00-04:00, রাত ৭-১১=19:00-23:00, রাত ১২টা=00:00.
+- [ACT:ALARM:YYYY-MM-DD:HH:MM:ONCE] one-time alarm (24h HH:MM). Today=${timeInfo.dateStr}, Tomorrow=${timeInfo.tomorrowStr}. সকাল/ভোর=AM, দুপুর=12-16, বিকাল/সন্ধ্যা=PM, রাত ১-৪=01:00-04:00, রাত ৭-১১=19:00-23:00, রাত ১২টা=00:00.
 - [ACT:ALARM:DAILY:HH:MM:DAILY] repeating daily alarm ONLY if user says প্রতিদিন/রোজ/daily.
 - [ACT:ALARM:OFF] cancel all alarms.
 - [ACT:ALARM:DEL:HH:MM] delete a specific alarm time.
@@ -292,7 +319,7 @@ ${remFormatRule}
 If NOT a command, start REPLY with ONE emotion tag: [HAPPY], [LAUGH], [LOVE], [SHY], [WINK], [AMAZED], [SHOCKED], [CONFUSED], [ANGRY], [SAD], [COOL], [HOT], [SHIVER], or [DIZZY].
 
 OUTPUT FORMAT (STRICTLY 3 LINES):
-HEARD: <exact transcription in standard Bengali script (plus English words) — NEVER Devanagari/Hindi>
+HEARD: <exact transcription in Bengali script (plus English words) — NEVER Devanagari/Hindi>
 MEM: <one short English line, max 18 words, summarizing active topic or user facts>
 REPLY: <[TAG] your natural Bangla spoken response>`;
 }
@@ -336,68 +363,70 @@ function parseStructuredOutput(rawText, fallbackHeard, prevMem) {
   return { heard, mem, reply };
 }
 
-function bnToEnDigits(str) {
-  const bn = '০১২৩৪৫৬৭৮৯';
-  return String(str || '').replace(/[০-৯]/g, (d) => String(bn.indexOf(d)));
-}
-
 const BN_NUM_MAP = {
   'আধা': 0.5, 'অর্ধেক': 0.5, 'half': 0.5,
-  'দেড়': 1.5, 'দেড়': 1.5,
-  'আড়াই': 2.5, 'আড়াই': 2.5,
+  'দেড়': 1.5, 'আড়াই': 2.5,
   'শূন্য': 0, 'zero': 0,
   'এক': 1, 'one': 1,
   'দুই': 2, 'দু': 2, 'two': 2,
   'তিন': 3, 'three': 3,
   'চার': 4, 'four': 4,
   'পাঁচ': 5, 'পাচ': 5, 'five': 5,
-  'ছয়': 6, 'ছয়': 6, 'six': 6,
+  'ছয়': 6, 'six': 6,
   'সাত': 7, 'seven': 7,
   'আট': 8, 'eight': 8,
-  'নয়': 9, 'নয়': 9, 'nine': 9,
+  'নয়': 9, 'nine': 9,
   'দশ': 10, 'ten': 10,
   'এগারো': 11, 'এগার': 11, 'eleven': 11,
   'বারো': 12, 'বার': 12, 'twelve': 12,
   'তেরো': 13, 'তের': 13,
   'চৌদ্দ': 14,
   'পনেরো': 15, 'পনের': 15, 'fifteen': 15,
-  'ষোলো': 16, 'ষোল': 16,
+  'ষোলো': 16, 'ষোল': 16, 'শোলো': 16,
   'সতেরো': 17, 'সতের': 17,
   'আঠারো': 18, 'আঠার': 18,
   'উনিশ': 19,
-  'বিশ': 20, 'কুড়ি': 20, 'কুড়ি': 20, 'twenty': 20,
+  'বিশ': 20, 'কুড়ি': 20, 'twenty': 20,
   'একুশ': 21, 'বাইশ': 22, 'তেইশ': 23, 'চব্বিশ': 24,
-  'পঁচিশ': 25, 'পচিশ': 25, 'twenty five': 25,
+  'পঁচিশ': 25, 'পচিশ': 25,
   'ছাব্বিশ': 26, 'সাতাশ': 27, 'আটাশ': 28, 'ঊনত্রিশ': 29, 'উনত্রিশ': 29,
   'ত্রিশ': 30, 'তিরিশ': 30, 'thirty': 30,
   'একত্রিশ': 31, 'বত্রিশ': 32, 'তেত্রিশ': 33, 'চৌত্রিশ': 34,
-  'পঁয়ত্রিশ': 35, 'পঁয়ত্রিশ': 35, 'পয়ত্রিশ': 35, 'পয়ত্রিশ': 35,
+  'পঁয়ত্রিশ': 35, 'পয়ত্রিশ': 35,
   'ছত্রিশ': 36, 'সাঁইত্রিশ': 37, 'সাইত্রিশ': 37, 'আটত্রিশ': 38, 'ঊনচল্লিশ': 39, 'উনচল্লিশ': 39,
   'চল্লিশ': 40, 'forty': 40,
-  'একচল্লিশ': 41, 'বিয়াল্লিশ': 42, 'বিয়াল্লিশ': 42, 'তেতাল্লিশ': 43, 'চুয়াল্লিশ': 44, 'চুয়াল্লিশ': 44,
-  'পঁয়তাল্লিশ': 45, 'পঁয়তাল্লিশ': 45, 'পয়তাল্লিশ': 45, 'পয়তাল্লিশ': 45,
+  'একচল্লিশ': 41, 'বিয়াল্লিশ': 42, 'তেতাল্লিশ': 43, 'চুয়াল্লিশ': 44,
+  'পঁয়তাল্লিশ': 45, 'পয়তাল্লিশ': 45,
   'ছেচল্লিশ': 46, 'সাতচল্লিশ': 47, 'আটচল্লিশ': 48, 'ঊনপঞ্চাশ': 49, 'উনপঞ্চাশ': 49,
   'পঞ্চাশ': 50, 'fifty': 50,
-  'একান্ন': 51, 'বায়ান্ন': 52, 'বায়ান্ন': 52, 'তেপ্পান্ন': 53, 'চুয়ান্ন': 54, 'চুয়ান্ন': 54,
+  'একান্ন': 51, 'বায়ান্ন': 52, 'তেপ্পান্ন': 53, 'চুয়ান্ন': 54,
   'পঞ্চান্ন': 55, 'ছাপ্পান্ন': 56, 'সাতান্ন': 57, 'আটান্ন': 58, 'ঊনষাট': 59, 'উনষাট': 59,
   'ষাট': 60, 'sixty': 60, 'নব্বই': 90, 'ninety': 90
 };
 
-const NUM_WORD_PAT = `(\\d+(?:\\.\\d+)?|${Object.keys(BN_NUM_MAP)
+const BN_NUM_MAP_NFC = {};
+for (const [k, v] of Object.entries(BN_NUM_MAP)) {
+  BN_NUM_MAP_NFC[k.normalize('NFC')] = v;
+}
+
+const NUM_WORD_PAT = `(\\d+(?:\\.\\d+)?|${Object.keys(BN_NUM_MAP_NFC)
   .sort((a, b) => b.length - a.length)
   .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   .join('|')})`;
 
+function normText(s) {
+  return bnToEnDigits(String(s || '').normalize('NFC')).toLowerCase();
+}
+
 function parseNumberWordOrDigit(tok) {
-  const t = bnToEnDigits(String(tok || '').trim().toLowerCase());
-  const num = parseFloat(t);
-  if (!Number.isNaN(num)) return num;
-  return Object.prototype.hasOwnProperty.call(BN_NUM_MAP, t) ? BN_NUM_MAP[t] : null;
+  const t = normText(tok).trim();
+  if (/^\d+(?:\.\d+)?$/.test(t)) return parseFloat(t);
+  return Object.prototype.hasOwnProperty.call(BN_NUM_MAP_NFC, t) ? BN_NUM_MAP_NFC[t] : null;
 }
 
 function fixFocusDurationGuard(reply, heardText) {
   if (!/\[ACT:FOCUS:\d+\]/.test(String(reply || ''))) return reply;
-  const src = bnToEnDigits(String(heardText || '')).toLowerCase();
+  const src = normText(heardText);
   if (!src) return reply;
 
   const hrMatch  = src.match(new RegExp(`${NUM_WORD_PAT}\\s*(?:ঘণ্টা|ঘণ্টার|ঘন্টা|ঘন্টার|hour|hours|hr|hrs)`));
@@ -423,7 +452,7 @@ function fixFocusDurationGuard(reply, heardText) {
 
 function fixTimerDurationGuard(reply, heardText) {
   if (!/\[ACT:TIMER:\d+\]/.test(String(reply || ''))) return reply;
-  const src = bnToEnDigits(String(heardText || '')).toLowerCase();
+  const src = normText(heardText);
   if (!src) return reply;
 
   const hrMatch  = src.match(new RegExp(`${NUM_WORD_PAT}\\s*(?:ঘণ্টা|ঘণ্টার|ঘন্টা|ঘন্টার|hour|hours|hr|hrs)`));
@@ -452,16 +481,107 @@ function fixTimerDurationGuard(reply, heardText) {
   return reply;
 }
 
+function resolve24Hour(rawH, rawM, period, ampm, curTotal) {
+  let h24 = rawH;
+  if (rawH <= 12) {
+    if (ampm === 'am' || period === 'সকাল' || period === 'ভোর') {
+      h24 = rawH === 12 ? 0 : rawH;
+    } else if (period === 'দুপুর') {
+      h24 = rawH === 12 ? 12 : (rawH <= 4 ? rawH + 12 : rawH);
+    } else if (ampm === 'pm' || period === 'বিকাল' || period === 'বিকেল' || period === 'সন্ধ্যা' || period === 'সন্ধে') {
+      h24 = rawH === 12 ? 12 : rawH + 12;
+    } else if (period === 'রাত') {
+      if (rawH === 12) h24 = 0;
+      else if (rawH <= 4) h24 = rawH;
+      else h24 = rawH + 12;
+    } else {
+      const c1 = (rawH === 12 ? 0 : rawH) * 60 + rawM;
+      const c2 = (rawH === 12 ? 12 : rawH + 12) * 60 + rawM;
+      const d1 = (c1 - curTotal + 1440) % 1440 || 1440;
+      const d2 = (c2 - curTotal + 1440) % 1440 || 1440;
+      h24 = d1 <= d2 ? Math.floor(c1 / 60) : Math.floor(c2 / 60);
+    }
+  }
+  return h24;
+}
+
+// যেকোনো বাংলা/ইংরেজি বাক্য থেকে কেবল নিশ্চিত ঘড়ির সময় বের করা (খালি "একটা/দুইটা/পাঁচটা/দশটা" কাউন্টারকে পুরোপুরি ইগনোর করবে)
+function findExplicitClockInText(text, timeInfo) {
+  const src = normText(text);
+  if (!src) return null;
+  const curTotal = timeInfo.h24 * 60 + timeInfo.minNum;
+
+  // ১. কোলন ফরম্যাট (যেমন 11:05, সন্ধ্যা 6:32, 7:00 pm)
+  const digitClockRe = /(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\s*)?(\d{1,2})\s*:\s*(\d{2})(?:\s*(am|pm)(?![a-z]))?/g;
+  for (const dm of src.matchAll(digitClockRe)) {
+    const idx = dm.index || 0;
+    if (idx > 0 && /[\u0980-\u09FF0-9a-zA-Z]/.test(src[idx - 1])) continue;
+    const rawH = parseInt(dm[2], 10);
+    const rawM = parseInt(dm[3], 10);
+    if (rawH >= 0 && rawH <= 23 && rawM >= 0 && rawM <= 59) {
+      const h24 = resolve24Hour(rawH, rawM, dm[1] || '', dm[4] || '', curTotal);
+      return { hh: h24, mm: rawM, index: idx, rawMatch: dm[0] };
+    }
+  }
+
+  // ২. বাংলা ঘড়ির সময় স্ক্যান (শুধু নিশ্চিত সময়-চিহ্ন থাকলেই গ্রহণ করবে, খালি সংখ্যা+টা বাদ)
+  const clockCandRe = new RegExp(
+    `(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\\s+)?(?:(সাড়ে|সোয়া|পৌনে)\\s+)?${NUM_WORD_PAT}\\s*(টায়|টার|টাতে|টা)(?![\\u0980-\\u09FF])(?:\\s*(বাজে|বাজলে))?(?:\\s*${NUM_WORD_PAT}(?!\\s*(?:টা|টি|জন|বার))(?:\\s*(মিনিট|মিনিটে|মিনিটের|মি\\.?)|\\s*(-?এ)(?![\\u0980-\\u09FF]))?)?(?:\\s*(am|pm)(?![a-z]))?`,
+    'g'
+  );
+
+  for (const m of src.matchAll(clockCandRe)) {
+    const idx = m.index || 0;
+    // অন্য শব্দের লেজ (যেমন "প্রত্যেকটা") আটকাতে বাম বাউন্ডারি চেক
+    if (idx > 0 && /[\u0980-\u09FF0-9a-zA-Z]/.test(src[idx - 1])) continue;
+
+    const period = m[1] || '';
+    const frac   = m[2] || '';
+    const hTok   = m[3] || '';
+    const taForm = m[4] || '';
+    const baje   = m[5] || '';
+    const mTok   = m[6] || '';
+    const mUnit  = m[7] || m[8] || '';
+    const ampm   = m[9] || '';
+
+    const hasExplicitTa = taForm !== 'টা';
+    const isRealClock = Boolean(period || frac || hasExplicitTa || baje || ampm || (mTok && mUnit));
+    if (!isRealClock) continue;
+
+    let rawH = parseNumberWordOrDigit(hTok);
+    if (rawH === null || !Number.isInteger(rawH) || rawH < 0 || rawH > 23) continue;
+
+    let rawM = 0;
+    if (frac === 'সাড়ে') rawM = 30;
+    else if (frac === 'সোয়া') rawM = 15;
+    else if (frac === 'পৌনে') {
+      rawM = 45;
+      rawH = rawH === 1 ? 12 : (rawH === 0 ? 23 : rawH - 1);
+    } else if (mTok && (mUnit || period || hasExplicitTa)) {
+      const mv = parseNumberWordOrDigit(mTok);
+      if (mv !== null && Number.isInteger(mv) && mv >= 0 && mv <= 59) {
+        rawM = mv;
+      }
+    }
+
+    const h24 = resolve24Hour(rawH, rawM, period, ampm, curTotal);
+    return { hh: h24, mm: rawM, index: idx, rawMatch: m[0] };
+  }
+
+  return null;
+}
+
 function parseExactOrOffsetSchedule(heardText, timeInfo) {
-  const src = bnToEnDigits(String(heardText || '')).toLowerCase();
+  const src = normText(heardText);
   if (!src) return null;
   const pad = (n) => String(n).padStart(2, '0');
 
-  // ১. আগে আপেক্ষিক সময় ("৫ মিনিট পরে", "১ ঘণ্টা পর") চেক, যাতে "একটা রিমাইন্ডার"-এর সাথে না গোলায়
+  // ১. আপেক্ষিক সময় ("৫ মিনিট পরে", "আধা ঘণ্টা পর", "in 10 minutes")
   const relHrRe  = new RegExp(`${NUM_WORD_PAT}\\s*(?:ঘণ্টা|ঘন্টা|hour|hours|hr|hrs)\\s*(?:পর|পরে|later|from\\s*now)`);
   const relMinRe = new RegExp(`${NUM_WORD_PAT}\\s*(?:মিনিট|min|mins|minute|minutes)\\s*(?:পর|পরে|later|from\\s*now)`);
+  const inMinRe  = new RegExp(`(?:in|after)\\s*${NUM_WORD_PAT}\\s*(?:min|mins|minute|minutes)`);
   const relHrM   = src.match(relHrRe);
-  const relMinM  = src.match(relMinRe);
+  const relMinM  = src.match(relMinRe) || src.match(inMinRe);
 
   let addMin = 0;
   let foundRel = false;
@@ -489,131 +609,111 @@ function parseExactOrOffsetSchedule(heardText, timeInfo) {
     };
   }
 
-  // ২. নির্দিষ্ট ঘড়ির সময় ("এগারোটা ১০ মিনিটে", "সকাল ৭টায়", "11:10") — "একটা রিমাইন্ডার" ইগনোর করবে
-  const clockRe = new RegExp(
-    `(?:^|[\\s,।?!-])(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\\s*)?(?:(সাড়ে|সাড়ে|সোয়া|সোয়া|পৌনে)\\s*)?${NUM_WORD_PAT}\\s*(?:টায়|টায়|টার|টা(?!\\s*(?:রিমাইন্ডার|অ্যালার্ম|এলার্ম|টাইমার|কাজ|মেসেজ|কল|নোট|গেম|reminder|alarm)))(?![\\u0980-\\u09FF])(?:\\s*${NUM_WORD_PAT}\\s*(?:মিনিট|মিনিটে|মিনিটের|মি\\.?))?(?:\\s*(am|pm))?`
-  );
-  const digitClockRe = /(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\s*)?(\d{1,2})\s*:\s*(\d{2})(?:\s*(am|pm))?/;
-
-  let matchedClock = false;
-  let period = '';
-  let frac = '';
-  let rawH = null;
-  let rawM = 0;
-  let ampm = '';
-  let matchIndex = 0;
-
-  const cm = src.match(clockRe);
-  const dm = src.match(digitClockRe);
-
-  if (cm) {
-    rawH = parseNumberWordOrDigit(cm[3]);
-    if (rawH !== null && rawH >= 0 && rawH <= 23 && Number.isInteger(rawH)) {
-      matchedClock = true;
-      period = cm[1] || '';
-      frac = cm[2] || '';
-      if (cm[4]) {
-        const mv = parseNumberWordOrDigit(cm[4]);
-        if (mv !== null && mv >= 0 && mv <= 59) rawM = Math.round(mv);
-      }
-      ampm = cm[5] || '';
-      matchIndex = cm.index || 0;
-    }
-  } else if (dm) {
-    rawH = parseInt(dm[2], 10);
-    rawM = parseInt(dm[3], 10);
-    if (rawH >= 0 && rawH <= 23 && rawM >= 0 && rawM <= 59) {
-      matchedClock = true;
-      period = dm[1] || '';
-      ampm = dm[4] || '';
-      matchIndex = dm.index || 0;
-    }
-  }
-
-  if (matchedClock && rawH !== null) {
-    if (frac === 'সাড়ে' || frac === 'সাড়ে') rawM = 30;
-    else if (frac === 'সোয়া' || frac === 'সোয়া') rawM = 15;
-    else if (frac === 'পৌনে') {
-      rawM = 45;
-      rawH = rawH === 1 ? 12 : (rawH === 0 ? 23 : rawH - 1);
-    }
-
+  // ২. নিশ্চিত ঘড়ির সময়
+  const clk = findExplicitClockInText(src, timeInfo);
+  if (clk) {
     const curTotal = timeInfo.h24 * 60 + timeInfo.minNum;
-    let h24 = rawH;
-
-    if (rawH <= 12) {
-      if (ampm === 'am' || period === 'সকাল' || period === 'ভোর') {
-        h24 = rawH === 12 ? 0 : rawH;
-      } else if (period === 'দুপুর') {
-        h24 = rawH === 12 ? 12 : (rawH <= 4 ? rawH + 12 : rawH);
-      } else if (ampm === 'pm' || period === 'বিকাল' || period === 'বিকেল' || period === 'সন্ধ্যা' || period === 'সন্ধে') {
-        h24 = rawH === 12 ? 12 : rawH + 12;
-      } else if (period === 'রাত') {
-        if (rawH === 12) h24 = 0;
-        else if (rawH <= 4) h24 = rawH;
-        else h24 = rawH + 12;
-      } else {
-        const c1 = (rawH === 12 ? 0 : rawH) * 60 + rawM;
-        const c2 = (rawH === 12 ? 12 : rawH + 12) * 60 + rawM;
-        const d1 = (c1 - curTotal + 1440) % 1440 || 1440;
-        const d2 = (c2 - curTotal + 1440) % 1440 || 1440;
-        h24 = d1 <= d2 ? Math.floor(c1 / 60) : Math.floor(c2 / 60);
-      }
-    }
-
-    const prefixBeforeTime = src.slice(0, matchIndex);
+    const prefixBeforeTime = src.slice(0, clk.index);
     const explicitTomorrow = /(আগামীকাল|কালকে|কাল|tomorrow)/.test(prefixBeforeTime);
-    const targetTotal = h24 * 60 + rawM;
+    const targetTotal = clk.hh * 60 + clk.mm;
     const dateStr = (explicitTomorrow || targetTotal <= curTotal) ? timeInfo.tomorrowStr : timeInfo.dateStr;
-
     return {
       kind: 'exact',
       dateStr,
-      hh: h24,
-      mm: rawM,
-      time24: `${pad(h24)}:${pad(rawM)}`
+      hh: clk.hh,
+      mm: clk.mm,
+      time24: `${pad(clk.hh)}:${pad(clk.mm)}`
     };
   }
 
   return null;
 }
 
+function syncSpokenTimeWithTag(reply, tagH, tagM, sched, timeInfo) {
+  const mTag = String(reply || '').match(/^(\[ACT:(?:REM|ALARM):[^\]]+\])\s*([\s\S]*)$/);
+  if (!mTag) return reply;
+  const tagPart = mTag[1];
+  let spoken = mTag[2].replace(/["“”]/g, '').trim();
+
+  // ইউজার নির্দিষ্ট ঘড়ির সময় বললে উত্তরে ভুল "X মিনিট পরে" বদলে আসল ১২-ঘণ্টার সময় বসানো
+  if (sched && sched.kind === 'exact' && /(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/.test(spoken)) {
+    spoken = spoken.replace(/(?:\S+\s+)?(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/, formatTime12BnAt(tagH, tagM));
+  }
+
+  // ট্যাগের সময় (যেমন 20:00) ও মুখে বলা সময়ের (যেমন "সন্ধ্যা ৪টা ০ মিনিটে") অমিল থাকলে অটো-সিঙ্ক
+  const spokenClk = findExplicitClockInText(spoken, timeInfo);
+  if (spokenClk && (spokenClk.hh !== tagH || spokenClk.mm !== tagM)) {
+    const normSpoken = spoken.normalize('NFC');
+    const exactMatchRe = new RegExp(
+      `(?:সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)?\\s*(?:সাড়ে|সোয়া|পৌনে)?\\s*[\\d০-৯]+\\s*(?:টায়|টার|টাতে|টা)(?:\\s*[\\d০-৯]+\\s*(?:মিনিটে|মিনিট|মি\\.?))?`
+    );
+    if (exactMatchRe.test(normSpoken)) {
+      spoken = normSpoken.replace(exactMatchRe, formatTime12BnAt(tagH, tagM));
+    }
+  }
+
+  return `${tagPart} ${spoken}`.trim();
+}
+
 function fixAlarmReminderTimeGuard(reply, heardText, timeInfo) {
   let r = String(reply || '');
-  const isRem   = /\[ACT:REM:(?:DAILY|\d{4}-\d{2}-\d{2}):\d{1,2}:\d{2}:[^\]]+\]/.test(r);
-  const isAlarm = /\[ACT:ALARM:(?:DAILY|\d{4}-\d{2}-\d{2}):\d{1,2}:\d{2}:(?:ONCE|DAILY)\]/.test(r);
-  if (!isRem && !isAlarm) return r;
+  const pad = (n) => String(n).padStart(2, '0');
+  const curTotal = timeInfo.h24 * 60 + timeInfo.minNum;
+
+  const remMatch   = r.match(/\[ACT:REM:(DAILY|\d{4}-\d{2}-\d{2}):(\d{1,2}):(\d{2}):([^\]]+)\]/);
+  const alarmMatch = r.match(/\[ACT:ALARM:(DAILY|\d{4}-\d{2}-\d{2}):(\d{1,2}):(\d{2}):(ONCE|DAILY)\]/);
+  if (!remMatch && !alarmMatch) return r;
 
   const sched = parseExactOrOffsetSchedule(heardText, timeInfo);
-  if (!sched) return r;
+  const isDailyHeard = /(প্রতিদিন|রোজ|ডেইলি|daily|every\s*day)/i.test(String(heardText || ''));
 
-  const isDaily = /(প্রতিদিন|রোজ|ডেইলি|daily|every\s*day)/i.test(String(heardText || ''));
+  let finalH = 0;
+  let finalM = 0;
 
-  if (isRem) {
+  if (remMatch) {
+    let dPart = remMatch[1];
+    finalH = Math.max(0, Math.min(23, parseInt(remMatch[2], 10)));
+    finalM = Math.max(0, Math.min(59, parseInt(remMatch[3], 10)));
+    const txtPart = remMatch[4];
+    const daily = isDailyHeard || dPart === 'DAILY';
+
+    if (sched) {
+      finalH = sched.hh;
+      finalM = sched.mm;
+      dPart = daily ? 'DAILY' : sched.dateStr;
+    } else if (daily) {
+      dPart = 'DAILY';
+    } else if (dPart === timeInfo.dateStr && (finalH * 60 + finalM) < curTotal) {
+      dPart = timeInfo.tomorrowStr;
+    }
+
     r = r.replace(
-      /\[ACT:REM:(DAILY|\d{4}-\d{2}-\d{2}):\d{1,2}:\d{2}:([^\]]+)\]/,
-      (_, dPart, txtPart) => {
-        const finalDate = (isDaily || dPart === 'DAILY') ? 'DAILY' : sched.dateStr;
-        return `[ACT:REM:${finalDate}:${sched.time24}:${txtPart}]`;
-      }
+      remMatch[0],
+      `[ACT:REM:${dPart}:${pad(finalH)}:${pad(finalM)}:${txtPart}]`
+    );
+  } else if (alarmMatch) {
+    let dPart = alarmMatch[1];
+    finalH = Math.max(0, Math.min(23, parseInt(alarmMatch[2], 10)));
+    finalM = Math.max(0, Math.min(59, parseInt(alarmMatch[3], 10)));
+    const daily = isDailyHeard || dPart === 'DAILY' || alarmMatch[4] === 'DAILY';
+
+    if (sched) {
+      finalH = sched.hh;
+      finalM = sched.mm;
+      dPart = daily ? 'DAILY' : sched.dateStr;
+    } else if (daily) {
+      dPart = 'DAILY';
+    } else if (dPart === timeInfo.dateStr && (finalH * 60 + finalM) < curTotal) {
+      dPart = timeInfo.tomorrowStr;
+    }
+
+    r = r.replace(
+      alarmMatch[0],
+      `[ACT:ALARM:${dPart}:${pad(finalH)}:${pad(finalM)}:${daily ? 'DAILY' : 'ONCE'}]`
     );
   }
 
-  if (isAlarm) {
-    r = r.replace(
-      /\[ACT:ALARM:(DAILY|\d{4}-\d{2}-\d{2}):\d{1,2}:\d{2}:(ONCE|DAILY)\]/,
-      (_, dPart, repPart) => {
-        const daily = isDaily || dPart === 'DAILY' || repPart === 'DAILY';
-        return `[ACT:ALARM:${daily ? 'DAILY' : sched.dateStr}:${sched.time24}:${daily ? 'DAILY' : 'ONCE'}]`;
-      }
-    );
-  }
-
-  if (sched.kind === 'exact' && /(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/.test(r)) {
-    r = r.replace(/(?:\S+\s+)?(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/, formatTime12BnAt(sched.hh, sched.mm));
-  }
-
-  return r;
+  return syncSpokenTimeWithTag(r, finalH, finalM, sched, timeInfo);
 }
 
 function sanitizeReminderTag(reply, supportsDualRem) {
@@ -623,7 +723,7 @@ function sanitizeReminderTag(reply, supportsDualRem) {
     const parts = String(rawText || '').split('|');
     let oledTxt = String(parts[0] || '')
       .replace(/[^\x20-\x7E]/g, '')
-      .replace(/[\[\]]/g, '')
+      .replace(/[\[\]"]/g, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 28);
@@ -634,35 +734,25 @@ function sanitizeReminderTag(reply, supportsDualRem) {
     }
 
     let bnTxt = String(parts[1] || '')
-      .replace(/[\[\]|]/g, '')
+      .replace(/[\[\]|"]/g, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 56);
-    if (!bnTxt || HAS_HINDI_SCRIPT.test(bnTxt)) {
+    if (!bnTxt || isCorruptedHindi(bnTxt)) {
       return `[ACT:REM:${datePart}:${timePart}:${oledTxt}]`;
     }
     return `[ACT:REM:${datePart}:${timePart}:${oledTxt}|${bnTxt}]`;
   });
 }
 
-function fixDailyReminderGuard(reply, heardText) {
-  const r = String(reply || '');
-  const h = String(heardText || '');
-  if (!r.includes('[ACT:REM:')) return r;
-  if (/(প্রতিদিন|রোজ|ডেইলি|daily|every\s*day)/i.test(h)) {
-    return r.replace(/\[ACT:REM:\d{4}-\d{2}-\d{2}:(\d{1,2}:\d{2}:[^\]]+)\]/, '[ACT:REM:DAILY:$1]');
-  }
-  return r;
-}
-
 function fixGoodNightGuard(reply, heardText) {
   const r = String(reply || '').trim();
-  const h = String(heardText || '').trim();
+  const h = normText(heardText).trim();
   if (!h || r.includes('[ACT:')) return r;
-  const exclude = /(ব্যানার|স্ক্রিনে|লেখ|লিখ|গল্প|মেসেজ|কেন|আসে\s*না|হয়\s*না|হয়\s*না|গান|কবিতা|অ্যালার্ম|এলার্ম|রিমাইন্ডার)/i;
+  const exclude = /(ব্যানার|স্ক্রিনে|লেখ|লিখ|গল্প|মেসেজ|কেন|আসে\s*না|হয়\s*না|গান|কবিতা|অ্যালার্ম|এলার্ম|রিমাইন্ডার)/i;
   if (exclude.test(h)) return r;
 
-  if (/(গুড\s*নাইট|শুভ\s*রাত্রি|good\s*night|ঘুমিয়ে\s*যাও|ঘুমিয়ে\s*যাও|ঘুমায়\s*যাও|ঘুমায়\s*যাও|ঘুমিয়ে\s*পড়|ঘুমিয়ে\s*পড়|ঘুমাও|go\s*to\s*sleep)/i.test(h)) {
+  if (/(গুড\s*নাইট|শুভ\s*রাত্রি|good\s*night|ঘুমিয়ে\s*যাও|ঘুমায়\s*যাও|ঘুমিয়ে\s*পড়|ঘুমাও|go\s*to\s*sleep)/i.test(h)) {
     const cleanText = r.replace(/^\[[A-Z_]+\]\s*/i, '').trim() || 'শুভ রাত্রি, আমি এখন ঘুমিয়ে পড়ছি।';
     return `[ACT:SLEEP] ${cleanText}`;
   }
@@ -671,9 +761,9 @@ function fixGoodNightGuard(reply, heardText) {
 
 function fixFlipClockGuard(reply, heardText) {
   const r = String(reply || '').trim();
-  const h = String(heardText || '').trim();
+  const h = normText(heardText).trim();
   if (!h) return r;
-  const exclude = /(কী|কি|কেন|কত|দাম|ব্যানার|স্ক্রিনে\s*লেখ|গল্প|ভিডিও|ছবি|কিনব|কোথায়|কোথায়|বন্ধ|অফ|close|stop|off)/i;
+  const exclude = /(কী|কি|কেন|কত|দাম|ব্যানার|স্ক্রিনে\s*লেখ|গল্প|ভিডিও|ছবি|কিনব|কোথায়|বন্ধ|অফ|close|stop|off)/i;
   if (exclude.test(h)) return r;
 
   if (/(ফ্লিপ\s*ক্লক|ফিলিপ\s*ক্লক|ডেস্ক\s*ক্লক|ডেক্স\s*ক্লক|flip\s*clock|desk\s*clock)/i.test(h)) {
@@ -688,16 +778,15 @@ function enforceBalancedCommandGuard(reply, heardText, timeInfo, supportsDualRem
   let r = String(reply || '').trim();
   r = fixFocusDurationGuard(r, heardText);
   r = fixTimerDurationGuard(r, heardText);
-  r = fixDailyReminderGuard(r, heardText);
   r = fixAlarmReminderTimeGuard(r, heardText, timeInfo);
   r = sanitizeReminderTag(r, supportsDualRem);
   r = fixFlipClockGuard(r, heardText);
   r = fixGoodNightGuard(r, heardText);
 
-  const h = String(heardText || '').trim();
+  const h = normText(heardText).trim();
   if (!h || r.includes('[ACT:')) return r;
 
-  const nonGameContext = /(ভিডিও|অ্যাপ|আইডি|ফলোয়ার|ফলোয়ার|ট্রেন্ড|ভাইরাল|ইতিহাস|দাম|টাকা|কবে|কোথায়|কোথায়|বিলুপ্ত|ব্যানার|স্ক্রিনে\s*লেখ|গল্প|ধাঁধা|video|tiktok\s*app|account|history|price)/i;
+  const nonGameContext = /(ভিডিও|অ্যাপ|আইডি|ফলোয়ার|ট্রেন্ড|ভাইরাল|ইতিহাস|দাম|টাকা|কবে|কোথায়|বিলুপ্ত|ব্যানার|স্ক্রিনে\s*লেখ|গল্প|ধাঁধা|video|tiktok\s*app|account|history|price)/i;
   if (nonGameContext.test(h)) return r;
 
   const playVerb = /(খেলব|খেলি|খেলো|খেলতে|খেল|চালু|শুরু|ওপেন|খুলো|খোলো|play|start|open|launch)/i;
@@ -705,49 +794,44 @@ function enforceBalancedCommandGuard(reply, heardText, timeInfo, supportsDualRem
   if (/(টিক\s*ট্যাক|টিকট্যাক|টিক\s*টক\s*ট[োক]|টিকটক\s*ট[োক]|কাটাকুটি|tic\s*tac)/i.test(h) && playVerb.test(h)) {
     return '[ACT:GAME:TTT] চলো টিকট্যাকটো খেলি!';
   }
-
   if (/(রক\s*পেপার|পাথর\s*কাগজ|rock\s*paper)/i.test(h) && playVerb.test(h)) {
     return '[ACT:GAME:RPS] চলো রক পেপার সিজার খেলি!';
   }
-
   if (/(ডাইনো|ডাইনোসর|dino)/i.test(h) && /(খেলব|খেলি|খেলো|গেম|চালু|শুরু|ওপেন|play|game|start)/i.test(h) && !/(কী|কি|কেন|কিভাবে)/i.test(h)) {
     return '[ACT:GAME:DINO] ডাইনো গেম চালু করছি!';
   }
-
   if (/(ফ্ল্যাপি|flappy)/i.test(h) && playVerb.test(h)) {
     return '[ACT:GAME:FLAPPY] ফ্ল্যাপি গেম চালু করছি!';
   }
-
-  if (/(কয়েন\s*টস|কয়েন\s*টস|টস\s*কর|coin\s*toss|flip\s*a?\s*coin|হেড\s*(না|অর|or)\s*টেইল)/i.test(h) && !/(কী|কি|কেন|কত)/i.test(h)) {
+  if (/(কয়েন\s*টস|টস\s*কর|coin\s*toss|flip\s*a?\s*coin|হেড\s*(না|অর|or)\s*টেইল)/i.test(h) && !/(কী|কি|কেন|কত)/i.test(h)) {
     return '[ACT:GAME:COIN] কয়েন টস করছি!';
   }
-
   if (/(গেম\s*মেনু|গেমস\s*মেনু|গেম\s*খেল|গেমস\s*খেল|গেম\s*চালু|গেমস\s*চালু|গেম\s*ওপেন|open\s*games|play\s*a?\s*game)/i.test(h) &&
-      !/(কোন|কী|কি|কয়টা|কয়টা|আছে|নাম)/i.test(h)) {
+      !/(কোন|কী|কি|কয়টা|আছে|নাম)/i.test(h)) {
     return '[ACT:GAMES] গেমস মেনু খুলে দিচ্ছি!';
   }
 
   return r;
 }
 
-const LIVE_TRIGGERS = /(আজ|আজকে|এখন|বর্তমান|সর্বশেষ|লেটেস্ট|নিউজ|খবর|দাম|প্রাইস|টাকা|প্রধান\s*মন্ত্রী|মন্ত্রী|প্রধান\s*উপদেষ্টা|উপদেষ্টা|রাষ্ট্র\s*পতি|প্রেসিডেন্ট|সরকার|নির্বাচন|ভোট|খেলা|ম্যাচ|স্কোর|ক্রিকেট|ফুটবল|বিশ্বকাপ|আইফোন|iphone|samsung|কিবোর্ড|মডেল|ব্র্যান্ড|ডলার|কারেন্সি|রেট|এক্সচেঞ্জ|রিয়াল|রিয়াল|দিরহাম|পাউন্ড|ইউরো|রুপি|সোনা|সোনার|স্বর্ণ|স্বর্ণের|বাজারে|নতুন|আপডেট|2025|2026|2027|price|latest|news|current|today|score|match|who is|prime\s*minister|chief\s*adviser|president|currency|exchange|rate|usd|bdt|gold|bitcoin|crypto)/i;
+const LIVE_TRIGGERS = /(আজ|আজকে|এখন|বর্তমান|সর্বশেষ|লেটেস্ট|নিউজ|খবর|দাম|প্রাইস|টাকা|প্রধান\s*মন্ত্রী|মন্ত্রী|প্রধান\s*উপদেষ্টা|উপদেষ্টা|রাষ্ট্র\s*পতি|প্রেসিডেন্ট|সরকার|নির্বাচন|ভোট|খেলা|ম্যাচ|স্কোর|ক্রিকেট|ফুটবল|বিশ্বকাপ|আইফোন|iphone|samsung|কিবোর্ড|মডেল|ব্র্যান্ড|ডলার|কারেন্সি|রেট|এক্সচেঞ্জ|রিয়াল|দিরহাম|পাউন্ড|ইউরো|রুপি|সোনা|সোনার|স্বর্ণ|স্বর্ণের|বাজারে|নতুন|আপডেট|2025|2026|2027|price|latest|news|current|today|score|match|who is|prime\s*minister|chief\s*adviser|president|currency|exchange|rate|usd|bdt|gold|bitcoin|crypto)/i;
 
 function needsBackupSearch(text, historyText, rollingMem) {
-  const t = String(text || '').trim();
+  const t = normText(text).trim();
   if (!t) return false;
-  const skipLocal = /(অ্যালার্ম|এলার্ম|alarm|রিমাইন্ডার|reminder|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|ফ্লিপ\s*ক্লক|ফিলিপ\s*ক্লক|ডেস্ক\s*ক্লক|ডেক্স\s*ক্লক|flip\s*clock|desk\s*clock|সময়\s*কত|সময়\s*কত|কয়টা\s*বাজে|কয়টা\s*বাজে|আবহাওয়া|আবহাওয়া|weather|গেম|game|টিকট্যাক|টিকটক\s*ট|কাটাকুটি|রক\s*পেপার|ডাইনো|ফ্ল্যাপি|কয়েন|কয়েন|ঘুমা|গুড\s*নাইট|শুভ\s*রাত্রি|good\s*night|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|কবিতা|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার|ওলেট)/i;
+  const skipLocal = /(অ্যালার্ম|এলার্ম|alarm|রিমাইন্ডার|reminder|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|ফ্লিপ\s*ক্লক|ফিলিপ\s*ক্লক|ডেস্ক\s*ক্লক|ডেক্স\s*ক্লক|flip\s*clock|desk\s*clock|সময়\s*কত|কয়টা\s*বাজে|আবহাওয়া|weather|গেম|game|টিকট্যাক|টিকটক\s*ট|কাটাকুটি|রক\s*পেপার|ডাইনো|ফ্ল্যাপি|কয়েন|ঘুমা|গুড\s*নাইট|শুভ\s*রাত্রি|good\s*night|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|কবিতা|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার|ওলেট)/i;
   if (skipLocal.test(t)) return false;
   if (LIVE_TRIGGERS.test(t)) return true;
 
   const followUpCue = /(না|নাই|বলি নাই|বলছি|বলেছি|ওটা|সেটা|এটা|ওর|তার|কত|আবার)/i;
-  if (followUpCue.test(t) && (LIVE_TRIGGERS.test(historyText) || LIVE_TRIGGERS.test(rollingMem))) {
+  if (followUpCue.test(t) && (LIVE_TRIGGERS.test(normText(historyText)) || LIVE_TRIGGERS.test(normText(rollingMem)))) {
     return true;
   }
   return false;
 }
 
 function fastInstantSearchQuery(userText, timeInfo) {
-  const t = String(userText || '').toLowerCase();
+  const t = normText(userText);
   if (/(প্রধান\s*মন্ত্রী|prime\s*minister|প্রধান\s*উপদেষ্টা|chief\s*adviser)/i.test(t)) {
     if (/(ভারত|india)/i.test(t)) return `current Prime Minister of India ${timeInfo.year}`;
     return `current Prime Minister of Bangladesh ${timeInfo.year}`;
@@ -772,12 +856,12 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
   let lastErr = 'ok';
 
   for (let i = 0; i < geminiKeys.length; i++) {
-    if (Date.now() >= geminiDeadlineMs - 900) break;
+    if (Date.now() >= geminiDeadlineMs - 800) break;
     let hitPlain429 = 0;
 
     for (let mIdx = 0; mIdx < models.length; mIdx++) {
       const model = models[mIdx];
-      if (Date.now() >= geminiDeadlineMs - 900) break;
+      if (Date.now() >= geminiDeadlineMs - 800) break;
 
       const parts = wavBuffer
         ? [
@@ -786,20 +870,24 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
           ]
         : [{ text: `${sysPrompt}\n\nUser says: ${userText}` }];
 
-      let useThinkCfg = true;
+      let thinkMode = Object.prototype.hasOwnProperty.call(modelThinkCache, model)
+        ? modelThinkCache[model]
+        : 0;
 
       for (const useSearch of toolModes) {
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let attempt = 0; attempt < 3; attempt++) {
           const left = geminiDeadlineMs - Date.now();
-          if (left < 900) break;
+          if (left < 800) break;
 
-          const baseCap = mIdx === 0 ? (useSearch ? 4400 : 4800) : 2600;
+          const baseCap = mIdx === 0 ? (useSearch ? 3600 : 3500) : (useSearch ? 2400 : 2200);
           const callTimeout = Math.min(baseCap, left);
 
           try {
-            const genCfg = { maxOutputTokens: 850 };
-            if (useThinkCfg) {
-              genCfg.thinkingConfig = { thinkingLevel: 'LOW' };
+            const genCfg = { maxOutputTokens: 850, temperature: 0.2 };
+            if (thinkMode === 0) {
+              genCfg.thinkingConfig = { thinkingBudget: 0 };
+            } else if (thinkMode === 1) {
+              genCfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
             }
 
             const bodyObj = {
@@ -816,7 +904,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(bodyObj),
-                signal: AbortSignal.timeout(Math.max(1000, callTimeout))
+                signal: AbortSignal.timeout(Math.max(900, callTimeout))
               }
             );
 
@@ -827,8 +915,9 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
               break;
             }
             if (resp.status === 400) {
-              if (useThinkCfg) {
-                useThinkCfg = false;
+              if (thinkMode < 2) {
+                thinkMode++;
+                modelThinkCache[model] = thinkMode;
                 continue;
               }
               lastErr = useSearch ? '400g' : '400';
@@ -839,6 +928,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
               break;
             }
 
+            modelThinkCache[model] = thinkMode;
             const data = await resp.json();
             const cand = data?.candidates?.[0];
             const text = (cand?.content?.parts || [])
@@ -879,8 +969,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
 
 async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
   const groq429 = [];
-  // হাতে পর্যাপ্ত সময় থাকলে (>=4.2s) ফুল whisper-large-v3 আগে, কম সময় থাকলে ফাস্ট turbo আগে
-  const models = (deadlineMs - Date.now() >= 4200)
+  const models = (deadlineMs - Date.now() >= 4500)
     ? ['whisper-large-v3', 'whisper-large-v3-turbo']
     : ['whisper-large-v3-turbo', 'whisper-large-v3'];
   let sttAttempted = false;
@@ -899,10 +988,10 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
         form.append('temperature', '0');
         form.append(
           'prompt',
-          'ইমবট, রিমাইন্ডার সেট করো, টেক্সট লিখবা পড়া আছে, বাইরে যাওয়া লাগবে, ওষুধ খাওয়া, এগারোটা পাঁচ মিনিটে, এগারোটা দশ মিনিটে, সকাল, দুপুর, বিকাল, রাত, পাঁচ মিনিট পরে, অ্যালার্ম দাও, প্রতিদিন, ফ্লিপ ক্লক, ডেস্ক ক্লক, গুড নাইট, টিকট্যাকটো খেলি, টাইমার, ফোকাস মোড।'
+          'ইমবট, রিমাইন্ডার সেট করো, টেক্সটে লিখবা পড়া আছে, বাইরে যাওয়া লাগবে, ওষুধ খাওয়া, ছয়টা, সাতটা, আটটা, নয়টা, দশটা, এগারোটা, বারোটা, মিনিটে, মিনিট পরে, সকাল, দুপুর, বিকাল, সন্ধ্যা, রাত, অ্যালার্ম দাও, প্রতিদিন, ফ্লিপ ক্লক, গুড নাইট, টিকট্যাকটো, টাইমার, ফোকাস মোড।'
         );
 
-        const capMs = model === 'whisper-large-v3' ? 2400 : 1600;
+        const capMs = model === 'whisper-large-v3' ? 2300 : 1600;
         const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${groqKeys[i]}` },
@@ -1126,7 +1215,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.6.6',
+        version: '3.7.0',
         dhaka_time: timeInfo.full
       })
     );
@@ -1138,7 +1227,7 @@ async function handler(req, res) {
 
   const startMs = Date.now();
   const deadlineMs = startMs + 9400;
-  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 6800 : deadlineMs;
+  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 5800 : deadlineMs;
 
   try {
     const mode = String(req.headers['x-mode'] || 'text').toLowerCase();
@@ -1182,7 +1271,7 @@ async function handler(req, res) {
     let gErr = 'no-key';
     let qErr = 'no-key';
 
-    // ১. সরাসরি ফাস্ট Gemini (সার্চ ছাড়া, পূর্ণ ৬.৮ সেকেন্ড বাজেট)
+    // ১. জিরো-থিংক ফাস্ট Gemini প্রাইমারি
     if (geminiKeys.length > 0) {
       const gemPrompt = buildSystemPrompt(timeInfo, status, '', historyText, rollingMem, isAudio, supportsDualRem);
       const trySearchFirst = isAudio ? false : needsBackupSearch(userText, historyText, rollingMem);
@@ -1194,8 +1283,7 @@ async function handler(req, res) {
       if (g.rawText) {
         const parsed = parseStructuredOutput(g.rawText, userText, rollingMem);
         if (parsed.reply) {
-          const hasBangla = /[\u0980-\u09FF]/.test(parsed.reply);
-          if (!HAS_HINDI_SCRIPT.test(parsed.reply) || hasBangla) {
+          if (!isCorruptedHindi(parsed.reply)) {
             finalTranscript = parsed.heard || userText;
             finalReply = enforceBalancedCommandGuard(parsed.reply, finalTranscript, timeInfo, supportsDualRem);
             finalMem = parsed.mem || rollingMem;
@@ -1208,7 +1296,7 @@ async function handler(req, res) {
       }
     }
 
-    // ২. লাইভ তথ্য লাগলে তবেই ওয়েব সার্চ রিফ্রেশ
+    // ২. লাইভ তথ্য লাগলে তবেই দ্রুত ওয়েব সার্চ রিফ্রেশ
     if (
       finalReply &&
       !finalReply.includes('[ACT:') &&
@@ -1224,7 +1312,7 @@ async function handler(req, res) {
         const rg = await askGeminiPrimary(searchPrompt, finalTranscript, null, [geminiKeys[gemIdx]], true, deadlineMs);
         if (rg.rawText && rg.searchSource === 'google') {
           const reparsed = parseStructuredOutput(rg.rawText, finalTranscript, finalMem);
-          if (reparsed.reply && (!HAS_HINDI_SCRIPT.test(reparsed.reply) || /[\u0980-\u09FF]/.test(reparsed.reply))) {
+          if (reparsed.reply && !isCorruptedHindi(reparsed.reply)) {
             finalReply = enforceBalancedCommandGuard(reparsed.reply, finalTranscript, timeInfo, supportsDualRem);
             finalMem = reparsed.mem || finalMem;
             searchSource = 'google';
@@ -1252,7 +1340,7 @@ async function handler(req, res) {
           }
           if (refreshedRaw) {
             const reparsed = parseStructuredOutput(refreshedRaw, finalTranscript, finalMem);
-            if (reparsed.reply && (!HAS_HINDI_SCRIPT.test(reparsed.reply) || /[\u0980-\u09FF]/.test(reparsed.reply))) {
+            if (reparsed.reply && !isCorruptedHindi(reparsed.reply)) {
               finalReply = enforceBalancedCommandGuard(reparsed.reply, finalTranscript, timeInfo, supportsDualRem);
               finalMem = reparsed.mem || finalMem;
               searchSource = sr.source;
@@ -1263,7 +1351,7 @@ async function handler(req, res) {
       }
     }
 
-    // ৩. Gemini ব্যর্থ বা 429 হলেই কেবল Groq ব্যাকআপ
+    // ৩. ফাস্ট Groq ব্যাকআপ
     if (!finalReply && groqKeys.length > 0) {
       let sttAttempted = false;
       if (isAudio && !userText && cleanWav) {
