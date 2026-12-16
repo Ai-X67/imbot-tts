@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.6.4 — Part 1: Fast Gemini-First Audio + Zero-Hindi Lock + Exact Clock/Offset Guard + Dual-Reminder Ready
+// IMBOT Cloud Engine v3.6.5 — Part 1: Fast Zero-Timeout Audio + Zero-Hindi Lock + Exact Clock/Offset Guard + Dual-Reminder Ready
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -179,7 +179,6 @@ function normalizeToCleanPcmWav(rawBuf) {
 
   if (!samples || samples.length < 100) return rawBuf;
 
-  // ১. DC অফসেট বাদ দেওয়া + হালকা হাই-পাস ফিল্টার (বডির লো-ফ্রিকোয়েন্সি গুনগুন কমাতে)
   let mean = 0;
   for (let i = 0; i < samples.length; i++) mean += samples[i];
   mean /= samples.length;
@@ -196,7 +195,6 @@ function normalizeToCleanPcmWav(rawBuf) {
     filtered[i] = y;
   }
 
-  // ২. স্মার্ট RMS নরমালাইজেশন ও সফট-লিমিটার (ক্লিপিং ছাড়া স্পষ্ট কণ্ঠ)
   const skip = Math.min(filtered.length, Math.floor(sampleRate * 0.04));
   let sumSq = 0;
   let activeCnt = 0;
@@ -259,23 +257,21 @@ STRICT LANGUAGE, IDENTITY & TONE RULES:
 2) Your name is ইমবট (IMBOT). If asked your name ("তোমার নাম কী"), reply ONLY with your name like "আমার নাম ইমবট।" — NEVER mention your creator unless explicitly asked.
 3) ONLY if explicitly asked who made/created/built you ("তোমাকে কে বানিয়েছে", "তোমার নির্মাতা কে", "মেকার কে"), answer: আমাকে আল ইমরান বানিয়েছেন।
 4) Always speak in natural, friendly, conversational Bangla using "তুমি / বলো". NEVER use formal "আপনি / বলুন" and NEVER use the words "বাডি" or "বন্ধু".
-5) ${isNativeAudio ? 'Listen very carefully to the full user audio from start to finish. Do not guess random words; infer Bangladeshi Bangla speech naturally (e.g. "রিমাইন্ডার সেট করো", "টেক্সট লিখবা পড়া আছে", "বাইরে যাওয়া লাগবে", "এগারোটা দশ মিনিটে", "ফ্লিপ ক্লক").' : 'User input may have minor STT typos (e.g. "আগ্রাটা" = "এগারোটা", "কারিমিন্ডা" = "রিমাইন্ডার", "ওলেট বানা" = "OLED ব্যানারে", "ফিলিপ ক্লক" = "ফ্লিপ ক্লক"). Infer the true intended meaning accurately.'}
+5) ${isNativeAudio ? 'Listen carefully to the full user audio. Understand Bangladeshi Bangla speech naturally (e.g. "রিমাইন্ডার সেট করো", "টেক্সট লিখবা পড়া আছে", "বাইরে যাওয়া লাগবে", "এগারোটা দশ মিনিটে", "ফ্লিপ ক্লক").' : 'User input may have minor STT typos (e.g. "আগ্রাটা" = "এগারোটা", "কারিমিন্ডা" = "রিমাইন্ডার", "ওলেট বানা" = "OLED ব্যানারে", "ফিলিপ ক্লক" = "ফ্লিপ ক্লক"). Infer the true intended meaning accurately.'}
 6) EXACT TIME vs RELATIVE TIME RULE (CRITICAL):
    - Current Dhaka Time is ${timeInfo.full}.
-   - If the user names a CLOCK TIME like "এগারোটা পাঁচ মিনিটে" or "১১টা ১০-এ" or "সকাল ৭টায়": set that EXACT clock time (e.g. 23:05, 23:10, 07:00). If সকাল/দুপুর/বিকাল/রাত is omitted, pick the NEXT upcoming occurrence after ${timeInfo.time24}. In REPLY, ALWAYS state that exact 12-hour clock time (e.g. "রাত ১১টা ৫ মিনিটে...") — NEVER say "৫ মিনিট পরে"!
+   - If the user names a CLOCK TIME like "এগারোটা পাঁচ মিনিটে" or "১১টা ১০-এ" or "সকাল ৭টায়": set that EXACT clock time (e.g. 23:05, 23:10, 07:00). If সকাল/দুপুর/বিকাল/রাত is omitted, pick the NEXT upcoming occurrence after ${timeInfo.time24}. In REPLY, ALWAYS state that exact 12-hour clock time — NEVER say "৫ মিনিট পরে"!
    - ONLY if the user explicitly says "পরে / পর / after / in X minutes" (like "৫ মিনিট পরে"): ADD that duration to ${timeInfo.time24}, and say "৫ মিনিট পরে..." in REPLY.
-   - ALWAYS speak time in 12-hour Bangla format like "${timeInfo.time12Bn}" (সকাল/দুপুর/বিকাল/সন্ধ্যা/রাত ১টা থেকে ১২টা). NEVER speak 24-hour numbers like ২২টা or ২৩টা!
+   - ALWAYS speak time in 12-hour Bangla format like "${timeInfo.time12Bn}". NEVER speak 24-hour numbers like ২২টা or ২৩টা!
 7) REMINDER TEXT EXTRACTION RULE: When the user says "টেক্সটে লিখবা X" or "লিখবা X" or "X-এর রিমাইন্ডার দাও", extract ONLY the clean core task X (e.g. "Pora ache", "Baire jaoa lagbe", "Oshudh khaoa"). NEVER include command words like "text likhba", "reminder", "set koro", or broken syllables as the reminder label!
-8) Use Rolling Memory and Recent Conversation below so follow-ups, product names, prices, and corrections work seamlessly.
-9) CRITICAL LIVE FACT RULE (${timeInfo.dateStr}): Today is ${timeInfo.dateStr}. Trust ONLY the LIVE WEB SEARCH RESULTS provided below for ${timeInfo.year} politics, leaders, news, currency rates, gold prices, product prices, or sports scores!
-10) ADAPTIVE LENGTH RULE:
-   - For normal questions, daily chat, facts, prices, news, or device commands: keep REPLY crisp and fast in 1-2 short natural Bangla sentences.
-   - For stories (গল্প), poems (কবিতা), riddles (ধাঁধা), jokes, or detailed explanations (বিস্তারিত বলো): give a complete, smooth, well-finished Bangla response (4-8 concise sentences, or a complete short poem).
+8) Use Rolling Memory and Recent Conversation below for seamless follow-ups.
+9) LIVE FACT RULE (${timeInfo.dateStr}): Trust ONLY the LIVE WEB SEARCH RESULTS below for ${timeInfo.year} politics, leaders, news, currency rates, gold prices, product prices, or sports scores!
+10) LENGTH RULE: Keep normal replies crisp in 1-2 short natural Bangla sentences. For stories (গল্প), poems (কবিতা), riddles, jokes, or detailed explanations, give a complete smooth Bangla response (4-8 concise sentences).
 11) Never output markdown symbols (*, #, **, backticks, bullets) in REPLY. Plain clean spoken Bangla only.
 12) Device Status: City=${status.city}, Weather=${status.weather}, Battery=${status.bat}, Volume=${status.vol}%, Brightness=${status.bright}%.
-${rollingMem ? `\nROLLING KEY MEMORY (DO NOT FORGET):\n${rollingMem}\n` : ''}${historyText ? `\nRECENT CONVERSATION:\n${historyText}\n` : ''}${searchContext ? `\nLIVE WEB SEARCH RESULTS (${timeInfo.dateStr} — TRUST THESE OVER TRAINING MEMORY):\n${searchContext}\n` : ''}
-COMMAND TAGS — Put the EXACT tag at the very start of REPLY ONLY when the user genuinely wants that device action (followed by a brief friendly Bangla confirmation). NEVER emit a command tag when the user is just asking a general question:
-- [ACT:ALARM:YYYY-MM-DD:HH:MM:ONCE] one-time alarm (24h HH:MM inside tag only). Today=${timeInfo.dateStr}, Tomorrow=${timeInfo.tomorrowStr}. সকাল/ভোর=AM, দুপুর=12-16, বিকাল/সন্ধ্যা=PM, রাত ১-৪=01:00-04:00, রাত ৭-১১=19:00-23:00, রাত ১২টা=00:00.
+${rollingMem ? `\nROLLING KEY MEMORY:\n${rollingMem}\n` : ''}${historyText ? `\nRECENT CONVERSATION:\n${historyText}\n` : ''}${searchContext ? `\nLIVE WEB SEARCH RESULTS (${timeInfo.dateStr} — TRUST THESE):\n${searchContext}\n` : ''}
+COMMAND TAGS — Put the EXACT tag at the very start of REPLY ONLY when the user genuinely wants that device action (followed by a brief friendly Bangla confirmation):
+- [ACT:ALARM:YYYY-MM-DD:HH:MM:ONCE] one-time alarm (24h HH:MM inside tag). Today=${timeInfo.dateStr}, Tomorrow=${timeInfo.tomorrowStr}. সকাল/ভোর=AM, দুপুর=12-16, বিকাল/সন্ধ্যা=PM, রাত ১-৪=01:00-04:00, রাত ৭-১১=19:00-23:00, রাত ১২টা=00:00.
 - [ACT:ALARM:DAILY:HH:MM:DAILY] repeating daily alarm ONLY if user says প্রতিদিন/রোজ/daily.
 - [ACT:ALARM:OFF] cancel all alarms.
 - [ACT:ALARM:DEL:HH:MM] delete a specific alarm time.
@@ -284,23 +280,19 @@ ${remFormatRule}
 - [ACT:VOL:UP] / [ACT:VOL:DOWN] / [ACT:VOL:MAX] / [ACT:VOL:LOW] volume control.
 - [ACT:BRIGHT:UP] / [ACT:BRIGHT:DOWN] / [ACT:BRIGHT:MAX] / [ACT:BRIGHT:LOW] / [ACT:BRIGHT:NN] screen brightness (10-100).
 - [ACT:GAMES] open games hub ONLY when user asks to open games menu or play a game without naming which one.
-- [ACT:GAME:TTT] play/start Tic-Tac-Toe (টিকট্যাকটো / টিক ট্যাক টো / টিকটক টো / টিকটক টক / কাটাকুটি খেলা).
-- [ACT:GAME:RPS] play/start Rock Paper Scissors (রক পেপার সিজার / পাথর কাগজ কাঁচি).
-- [ACT:GAME:DINO] play/start Dino Run (ডাইনো গেম / ডাইনোসর গেম).
-- [ACT:GAME:FLAPPY] play/start Flappy Bird (ফ্ল্যাপি / ফ্ল্যাপি বার্ড গেম).
-- [ACT:GAME:COIN] flip/toss a coin (কয়েন টস / টস করো / হেড না টেইল).
-- [ACT:FLIPCLOCK] open/show Flip Clock or Desk Clock mode (ফ্লিপ ক্লক / ডেস্ক ক্লক চালু করো / ওপেন করো / দেখাও). Reply briefly like "[ACT:FLIPCLOCK] ফ্লিপ ক্লক চালু করছি।".
-- [ACT:CLOCK] show/tell current time (in 12h Bangla format "${timeInfo.time12Bn}"), [ACT:WEATHER] show/tell weather, [ACT:INTRO] play intro.
-- [ACT:TIMER:SECONDS] start countdown timer in SECONDS (e.g. 1 min = [ACT:TIMER:60], 2 min = [ACT:TIMER:120]), [ACT:TIMER:OFF] stop timer.
-- [ACT:FOCUS:MINUTES] start custom focus mode in MINUTES ONLY — NEVER convert minutes to seconds! (e.g. 1 min = [ACT:FOCUS:1], 5 min = [ACT:FOCUS:5], 25 min = [ACT:FOCUS:25], 1 hour = [ACT:FOCUS:60]; default 25 if unspecified), [ACT:FOCUS:OFF] stop focus mode.
-- [ACT:TEXT:BANGLISH OR ENGLISH TEXT] scroll text on OLED screen/banner. Transliterate Bangla into clean readable Banglish. Max 100 ASCII chars, no brackets inside.
-- [ACT:SLEEP] go to sleep immediately (ALWAYS emit when user says গুড নাইট / শুভ রাত্রি / ঘুমাও / ঘুমিয়ে যাও / good night / go to sleep).
+- [ACT:GAME:TTT] play Tic-Tac-Toe, [ACT:GAME:RPS] Rock Paper Scissors, [ACT:GAME:DINO] Dino Run, [ACT:GAME:FLAPPY] Flappy Bird, [ACT:GAME:COIN] Coin Toss.
+- [ACT:FLIPCLOCK] open/show Flip Clock or Desk Clock mode.
+- [ACT:CLOCK] show/tell current time ("${timeInfo.time12Bn}"), [ACT:WEATHER] show/tell weather, [ACT:INTRO] play intro.
+- [ACT:TIMER:SECONDS] countdown timer in SECONDS, [ACT:TIMER:OFF] stop timer.
+- [ACT:FOCUS:MINUTES] focus mode in MINUTES ONLY (default 25), [ACT:FOCUS:OFF] stop focus mode.
+- [ACT:TEXT:BANGLISH OR ENGLISH TEXT] scroll text on OLED banner (transliterate Bangla to Banglish, max 100 ASCII chars).
+- [ACT:SLEEP] go to sleep (গুড নাইট / শুভ রাত্রি / ঘুমাও / good night).
 
-If NOT a command, start REPLY with ONE matching emotion tag: [HAPPY], [LAUGH], [LOVE], [SHY], [WINK], [AMAZED], [SHOCKED], [CONFUSED], [ANGRY], [SAD], [COOL], [HOT], [SHIVER], or [DIZZY].
+If NOT a command, start REPLY with ONE emotion tag: [HAPPY], [LAUGH], [LOVE], [SHY], [WINK], [AMAZED], [SHOCKED], [CONFUSED], [ANGRY], [SAD], [COOL], [HOT], [SHIVER], or [DIZZY].
 
-OUTPUT FORMAT (STRICTLY FOLLOW THESE 3 LINES):
-HEARD: <exact transcription in standard Bengali script (plus any English words spoken) — NEVER Devanagari/Hindi>
-MEM: <one short English line, max 18 words, summarizing active topic, exact product/model names, or user facts>
+OUTPUT FORMAT (STRICTLY 3 LINES):
+HEARD: <exact transcription in standard Bengali script (plus English words) — NEVER Devanagari/Hindi>
+MEM: <one short English line, max 18 words, summarizing active topic or user facts>
 REPLY: <[TAG] your natural Bangla spoken response>`;
 }
 
@@ -459,13 +451,11 @@ function fixTimerDurationGuard(reply, heardText) {
   return reply;
 }
 
-// নির্ভুল সময় গার্ড: "১১টা ৫ মিনিটে" বনাম "৫ মিনিট পরে" কখনোই আর গোলাবে না
 function parseExactOrOffsetSchedule(heardText, timeInfo) {
   const src = bnToEnDigits(String(heardText || '')).toLowerCase();
   if (!src) return null;
   const pad = (n) => String(n).padStart(2, '0');
 
-  // ১. নির্দিষ্ট ঘড়ির সময় চেক ("এগারোটা পাঁচ মিনিটে", "সকাল ৭টা ৩০-এ", "সাড়ে ১১টায়", "11:10")
   const clockRe = new RegExp(
     `(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\\s*)?(?:(সাড়ে|সাড়ে|সোয়া|সোয়া|পৌনে)\\s*)?${NUM_WORD_PAT}\\s*(?:টা|টায়|টায়|টার|ট)(?:\\s*${NUM_WORD_PAT}\\s*(?:মিনিট|মিনিটে|মিনিটের|মি\\.?))?(?:\\s*(am|pm))?`
   );
@@ -529,7 +519,6 @@ function parseExactOrOffsetSchedule(heardText, timeInfo) {
         else if (rawH <= 4) h24 = rawH;
         else h24 = rawH + 12;
       } else {
-        // সকাল/রাত না বললে বর্তমান সময়ের পর সবচেয়ে কাছের আসন্ন সময়টি বেছে নাও
         const c1 = (rawH === 12 ? 0 : rawH) * 60 + rawM;
         const c2 = (rawH === 12 ? 12 : rawH + 12) * 60 + rawM;
         const d1 = (c1 - curTotal + 1440) % 1440 || 1440;
@@ -552,7 +541,6 @@ function parseExactOrOffsetSchedule(heardText, timeInfo) {
     };
   }
 
-  // ২. আপেক্ষিক সময় ("৫ মিনিট পরে", "আধা ঘণ্টা পর", "10 minutes later")
   const relHrRe  = new RegExp(`${NUM_WORD_PAT}\\s*(?:ঘণ্টা|ঘন্টা|hour|hours|hr|hrs)\\s*(?:পর|পরে|later|from\\s*now)`);
   const relMinRe = new RegExp(`${NUM_WORD_PAT}\\s*(?:মিনিট|min|mins|minute|minutes)\\s*(?:পর|পরে|later|from\\s*now)`);
   const relHrM   = src.match(relHrRe);
@@ -618,7 +606,6 @@ function fixAlarmReminderTimeGuard(reply, heardText, timeInfo) {
     );
   }
 
-  // ইউজার নির্দিষ্ট সময় ("১১টা ৫ মিনিটে") বললে উত্তরে যেন ভুল করে "৫ মিনিট পরে" না বলে
   if (sched.kind === 'exact' && /(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/.test(r)) {
     const exactBn = `${formatTime12Bn(sched.hh, sched.mm)}-এ`;
     r = r.replace(/(?:\S+\s+)?(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/, exactBn);
@@ -783,11 +770,13 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
   let lastErr = 'ok';
 
   for (let i = 0; i < geminiKeys.length; i++) {
-    if (Date.now() >= geminiDeadlineMs - 900) break;
+    if (Date.now() >= geminiDeadlineMs - 800) break;
     let hitPlain429 = 0;
 
-    for (const model of models) {
-      if (Date.now() >= geminiDeadlineMs - 900) break;
+    for (let mIdx = 0; mIdx < models.length; mIdx++) {
+      const model = models[mIdx];
+      if (Date.now() >= geminiDeadlineMs - 800) break;
+
       const parts = wavBuffer
         ? [
             { inline_data: { mime_type: 'audio/wav', data: wavBuffer.toString('base64') } },
@@ -795,18 +784,23 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
           ]
         : [{ text: `${sysPrompt}\n\nUser says: ${userText}` }];
 
-      let useThinkCfg = true;
+      // 0 = thinkingBudget:0 (Gemini 2.5 ফাস্ট), 1 = thinkingLevel:MINIMAL (Gemini 3 ফাস্ট), 2 = default
+      let thinkMode = 0;
 
       for (const useSearch of toolModes) {
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let attempt = 0; attempt < 3; attempt++) {
           const left = geminiDeadlineMs - Date.now();
-          if (left < 900) break;
-          const callTimeout = Math.min(useSearch ? 3600 : 3800, left);
+          if (left < 800) break;
+
+          const baseCap = mIdx === 0 ? (useSearch ? 3600 : 3400) : (useSearch ? 2800 : 2300);
+          const callTimeout = Math.min(baseCap, left);
 
           try {
             const genCfg = { maxOutputTokens: 900, temperature: 0.2 };
-            if (useThinkCfg) {
-              genCfg.thinkingConfig = { thinkingLevel: 'LOW' };
+            if (thinkMode === 0) {
+              genCfg.thinkingConfig = { thinkingBudget: 0 };
+            } else if (thinkMode === 1) {
+              genCfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
             }
 
             const bodyObj = {
@@ -823,7 +817,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(bodyObj),
-                signal: AbortSignal.timeout(Math.max(1200, callTimeout))
+                signal: AbortSignal.timeout(Math.max(1000, callTimeout))
               }
             );
 
@@ -834,8 +828,8 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
               break;
             }
             if (resp.status === 400) {
-              if (useThinkCfg) {
-                useThinkCfg = false;
+              if (thinkMode < 2) {
+                thinkMode++;
                 continue;
               }
               lastErr = useSearch ? '400g' : '400';
@@ -885,16 +879,16 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
 
 async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
   const groq429 = [];
-  // বাংলা স্পষ্টতার জন্য আগে ফুল whisper-large-v3, তারপর turbo ফলব্যাক
-  const models = ['whisper-large-v3', 'whisper-large-v3-turbo'];
+  // ফাস্ট টার্বো আগে (~0.7s) যাতে কখনোই stt-to না হয়, ফেল করলে ফুল v3 ব্যাকআপ
+  const models = ['whisper-large-v3-turbo', 'whisper-large-v3'];
   let sttAttempted = false;
 
   for (let i = 0; i < groqKeys.length; i++) {
-    if (Date.now() >= deadlineMs - 1100) break;
+    if (Date.now() >= deadlineMs - 1000) break;
     let hit429 = 0;
     for (const model of models) {
       const left = deadlineMs - Date.now();
-      if (left < 1100) break;
+      if (left < 1000) break;
       try {
         const form = new FormData();
         form.append('file', new Blob([cleanWavBuf], { type: 'audio/wav' }), 'audio.wav');
@@ -903,14 +897,15 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
         form.append('temperature', '0');
         form.append(
           'prompt',
-          'ইমবট, রিমাইন্ডার সেট করো, টেক্সট লিখবা পড়া আছে, বাইরে যাওয়া লাগবে, ওষুধ খাওয়া, কল করা, এগারোটা পাঁচ মিনিটে, এগারোটা দশ মিনিটে, বারোটা, সকাল, দুপুর, বিকাল, রাত, পাঁচ মিনিট পরে, অ্যালার্ম দাও, প্রতিদিন, ফ্লিপ ক্লক, ডেস্ক ক্লক, গুড নাইট, শুভ রাত্রি, টিকট্যাকটো খেলি, ডাইনো গেম, ফ্ল্যাপি গেম, টাইমার, ফোকাস মোড, ভলিউম, ব্রাইটনেস, আবহাওয়া, সময় কয়টা বাজে।'
+          'ইমবট, রিমাইন্ডার সেট করো, টেক্সট লিখবা পড়া আছে, বাইরে যাওয়া লাগবে, ওষুধ খাওয়া, এগারোটা পাঁচ মিনিটে, এগারোটা দশ মিনিটে, সকাল, দুপুর, বিকাল, রাত, পাঁচ মিনিট পরে, অ্যালার্ম দাও, প্রতিদিন, ফ্লিপ ক্লক, ডেস্ক ক্লক, গুড নাইট, টিকট্যাকটো খেলি, টাইমার, ফোকাস মোড।'
         );
 
+        const capMs = model === 'whisper-large-v3-turbo' ? 2200 : 2500;
         const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${groqKeys[i]}` },
           body: form,
-          signal: AbortSignal.timeout(Math.min(3200, left - 150))
+          signal: AbortSignal.timeout(Math.min(capMs, left - 200))
         });
 
         if (resp.status === 429) {
@@ -963,7 +958,7 @@ async function buildBackupSearchQuery(userText, historyText, rollingMem, timeInf
           max_tokens: 160,
           temperature: 0
         }),
-        signal: AbortSignal.timeout(Math.min(1300, left - 1100))
+        signal: AbortSignal.timeout(Math.min(1200, left - 1100))
       });
       if (!resp.ok) continue;
       const data = await resp.json();
@@ -993,7 +988,7 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
           max_results: 4,
           include_answer: true
         }),
-        signal: AbortSignal.timeout(Math.min(2400, left - 400))
+        signal: AbortSignal.timeout(Math.min(2300, left - 400))
       });
 
       if (resp.status === 429 || resp.status === 432) {
@@ -1028,7 +1023,7 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
       if (left < 1100) break;
       const resp = await fetch(url, {
         headers: { 'User-Agent': 'Mozilla/5.0' },
-        signal: AbortSignal.timeout(Math.min(1600, left - 300))
+        signal: AbortSignal.timeout(Math.min(1500, left - 300))
       });
       if (!resp.ok) continue;
       const xml = await resp.text();
@@ -1048,19 +1043,22 @@ async function runBackupSearch(searchQuery, rawBangla, timeInfo, tavilyKeys, dea
 
 async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlineMs) {
   const groq429 = [...existing429];
-  const models = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+  // সময় কম থাকলে (< 2.5s) সরাসরি ফাস্ট 20b আগে চালাবে যাতে টাইমআউট না হয়
+  const models = (deadlineMs - Date.now() < 2500)
+    ? ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']
+    : ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
   let lastErr = 'ok';
 
   for (let i = 0; i < groqKeys.length; i++) {
     if (groq429.includes(i)) continue;
-    if (Date.now() >= deadlineMs - 900) break;
+    if (Date.now() >= deadlineMs - 800) break;
     let hit429 = 0;
 
     for (const model of models) {
       let useEffort = true;
       for (let attempt = 0; attempt < 2; attempt++) {
         const left = deadlineMs - Date.now();
-        if (left < 900) break;
+        if (left < 800) break;
         try {
           const payload = {
             model,
@@ -1068,7 +1066,7 @@ async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlin
               { role: 'system', content: sysPrompt },
               { role: 'user', content: userText }
             ],
-            max_tokens: 1100,
+            max_tokens: 900,
             temperature: 0.25
           };
           if (useEffort) payload.reasoning_effort = 'low';
@@ -1077,7 +1075,7 @@ async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlin
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKeys[i]}` },
             body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(Math.min(3400, left - 100))
+            signal: AbortSignal.timeout(Math.min(3000, left - 100))
           });
 
           if (resp.status === 429) {
@@ -1127,7 +1125,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.6.4',
+        version: '3.6.5',
         dhaka_time: timeInfo.full
       })
     );
@@ -1138,8 +1136,8 @@ async function handler(req, res) {
   }
 
   const startMs = Date.now();
-  const deadlineMs = startMs + 9300;
-  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 6000 : deadlineMs;
+  const deadlineMs = startMs + 9400;
+  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 5500 : deadlineMs;
 
   try {
     const mode = String(req.headers['x-mode'] || 'text').toLowerCase();
@@ -1183,7 +1181,7 @@ async function handler(req, res) {
     let gErr = 'no-key';
     let qErr = 'no-key';
 
-    // ১. অডিওতে আগে সার্চ-মুক্ত ফাস্ট Gemini (যাতে কমান্ডে টাইমআউট হয়ে Groq-এ না পড়ে)
+    // ১. ফাস্ট Gemini (সার্চ ছাড়া আগে সরাসরি অডিও শুনবে)
     if (geminiKeys.length > 0) {
       const gemPrompt = buildSystemPrompt(timeInfo, status, '', historyText, rollingMem, isAudio, supportsDualRem);
       const trySearchFirst = isAudio ? false : needsBackupSearch(userText, historyText, rollingMem);
@@ -1204,7 +1202,7 @@ async function handler(req, res) {
       }
     }
 
-    // ২. অডিও/টেক্সটে লাইভ তথ্য লাগলে তবেই দ্রুত ওয়েব সার্চ রিফ্রেশ (আগে Gemini Search, পরে Tavily/RSS)
+    // ২. লাইভ তথ্য লাগলে তবেই দ্রুত ওয়েব সার্চ রিফ্রেশ
     if (
       finalReply &&
       !finalReply.includes('[ACT:') &&
@@ -1259,7 +1257,7 @@ async function handler(req, res) {
       }
     }
 
-    // ৩. Gemini ব্যর্থ বা 429 হলেই কেবল Groq ব্যাকআপ
+    // ৩. ফাস্ট Groq ব্যাকআপ (হাতে ৩.৯ সেকেন্ড নিশ্চিত থাকবে)
     if (!finalReply && groqKeys.length > 0) {
       let sttAttempted = false;
       if (isAudio && !userText && cleanWav) {
