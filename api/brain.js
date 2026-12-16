@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.7.0 — Full Audited Part 1: Fast Zero-Think Gemini + Universal Clock/Counter Parser + Tag-Reply Time Sync
+// IMBOT Cloud Engine v3.7.1 — Production Video-Ready: Natural Smart Reminders + Polished Bangla Voice + Auto Filler Cleaner + Bangla AM/PM
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -27,7 +27,7 @@ const IMA_STEP_TABLE = [
 const HINDI_CHAR_RE = /[\u0900-\u0963\u0966-\u097F]/g;
 const HAS_BANGLA_RE = /[\u0980-\u09FF]/;
 
-// মডেল অনুযায়ী সঠিক থিংকিং কনফিগ ক্যাশ (0=thinkingBudget:0, 1=thinkingLevel:MINIMAL, 2=none)
+// মডেল অনুযায়ী ফাস্ট থিংকিং কনফিগ ক্যাশ (0=thinkingBudget:0, 1=thinkingLevel:MINIMAL, 2=none)
 const modelThinkCache = {};
 
 function isCorruptedHindi(text) {
@@ -273,32 +273,39 @@ function normalizeToCleanPcmWav(rawBuf) {
 
 function buildSystemPrompt(timeInfo, status, searchContext, historyText, rollingMem, isNativeAudio, supportsDualRem) {
   const remFormatRule = supportsDualRem
-    ? `- [ACT:REM:YYYY-MM-DD:HH:MM:SHORT_BANGLISH|শুদ্ধ বাংলা টেক্সট] one-time reminder (24h HH:MM inside tag). Left of "|" is clean ASCII Banglish/English max 26 chars for OLED; right of "|" is natural Bangla max 50 chars for TTS voice. Example: [ACT:REM:${timeInfo.dateStr}:23:10:Pora ache|পড়া আছে] রাত ১১টা ১০ মিনিটে পড়া আছে রিমাইন্ডার সেট করেছি।
-- [ACT:REM:DAILY:HH:MM:SHORT_BANGLISH|শুদ্ধ বাংলা টেক্সট] repeating daily reminder ONLY if user says প্রতিদিন/রোজ/daily.`
-    : `- [ACT:REM:YYYY-MM-DD:HH:MM:SHORT_BANGLISH] one-time reminder (24h HH:MM inside tag; SHORT_BANGLISH in clean ASCII Banglish/English max 28 chars, e.g. [ACT:REM:${timeInfo.dateStr}:23:10:Pora ache] রাত ১১টা ১০ মিনিটে পড়া আছে রিমাইন্ডার সেট করেছি।).
-- [ACT:REM:DAILY:HH:MM:SHORT_BANGLISH] repeating daily reminder ONLY if user says প্রতিদিন/রোজ/daily.`;
+    ? `- [ACT:REM:YYYY-MM-DD:HH:MM:SHORT_OLED|শুদ্ধ বাংলা কাজ] one-time reminder (24h HH:MM inside tag).
+  * Left of "|" = concise, neat Banglish/English task title for OLED (max 24 ASCII chars, Title Case, e.g. "Porashona", "Baire Jaowa", "Oshudh Khaowa", "Ammuke Call").
+  * Right of "|" = clean, polished Bangla NOUN / GERUND phrase (max 20 Bangla chars, NO typos, NO "আছে/লাগবে/হবে/করবো") so it sounds natural inside the device alert "তোমার রিমাইন্ডার। <এখানে> এর সময় হয়েছে।" (e.g. "পড়াশোনা", "বাইরে যাওয়া", "ওষুধ খাওয়া", "আম্মুকে কল করা", "মিটিং", "নামাজ").
+  * Users speak naturally in MANY ways (with OR without saying "লিখবা"). Always polish both the label AND the confirmation REPLY into warm, natural Bangla:
+    - "সন্ধ্যা ৭টা ২০-এ একটা রিমাইন্ডার সেট করো আমার পড়া আছে" -> [ACT:REM:${timeInfo.dateStr}:19:20:Porashona|পড়াশোনা] ঠিক আছে, সন্ধ্যা ৭টা ২০ মিনিটে পড়াশোনার রিমাইন্ডার সেট করে দিয়েছি।
+    - "রাত ৮টায় রিমাইন্ডার দাও বাইরে যাওয়া লাগবে" -> [ACT:REM:${timeInfo.dateStr}:20:00:Baire Jaowa|বাইরে যাওয়া] ঠিক আছে, রাত ৮টায় বাইরে যাওয়ার রিমাইন্ডার সেট করে দিয়েছি।
+    - "৫ মিনিট পরে মনে করিয়ে দিও ওষুধ খাব" -> [ACT:REM:YYYY-MM-DD:HH:MM:Oshudh Khaowa|ওষুধ খাওয়া] ঠিক আছে, ৫ মিনিট পরে ওষুধ খাওয়ার রিমাইন্ডার সেট করে দিয়েছি।
+    - "রাত ৯টায় রিমাইন্ডার সেট করবা আর লিখবা আম্মুকে কল করা লাগবে" -> [ACT:REM:${timeInfo.dateStr}:21:00:Ammuke Call|আম্মুকে কল করা] ঠিক আছে, রাত ৯টায় আম্মুকে কল করার রিমাইন্ডার সেট করে দিয়েছি।
+- [ACT:REM:DAILY:HH:MM:SHORT_OLED|শুদ্ধ বাংলা কাজ] repeating daily reminder ONLY if user says প্রতিদিন/রোজ/daily.`
+    : `- [ACT:REM:YYYY-MM-DD:HH:MM:SHORT_OLED] one-time reminder (24h HH:MM inside tag; SHORT_OLED in clean Title Case Banglish/English max 26 chars, e.g. [ACT:REM:${timeInfo.dateStr}:20:00:Baire Jaowa] ঠিক আছে, রাত ৮টায় বাইরে যাওয়ার রিমাইন্ডার সেট করে দিয়েছি।).
+- [ACT:REM:DAILY:HH:MM:SHORT_OLED] repeating daily reminder ONLY if user says প্রতিদিন/রোজ/daily.`;
 
-  return `You are IMBOT (ইমবট), a smart, warm, accurate Bangla desktop AI robot for users in Bangladesh.
+  return `You are IMBOT (ইমবট), a smart, warm, polished Bangla desktop AI robot for users in Bangladesh.
 
 STRICT LANGUAGE, IDENTITY & TONE RULES:
-1) BANGLA SCRIPT LOCK: The user speaks Bangladeshi Bangla (sometimes mixing English words like Flip Clock, reminder, alarm, timer, text, brightness, OLED, Tic-Tac-Toe). NEVER output Hindi / Devanagari script (देवनागरी) in HEARD or REPLY! ALWAYS write Bangla speech in Bengali script (বাংলা অক্ষর).
+1) BANGLA SCRIPT LOCK: The user speaks Bangladeshi Bangla (sometimes mixing English words like Flip Clock, reminder, alarm, timer, text, brightness, OLED, Tic-Tac-Toe, PM, AM). NEVER output Hindi / Devanagari script (देवनागरी) in HEARD or REPLY! ALWAYS write Bangla speech in standard Bengali script (বাংলা অক্ষর).
 2) Your name is ইমবট (IMBOT). If asked your name ("তোমার নাম কী"), reply ONLY with your name like "আমার নাম ইমবট।" — NEVER mention your creator unless explicitly asked.
 3) ONLY if explicitly asked who made/created/built you ("তোমাকে কে বানিয়েছে", "তোমার নির্মাতা কে", "মেকার কে"), answer: আমাকে আল ইমরান বানিয়েছেন।
-4) Always speak in natural, friendly, conversational Bangla using "তুমি / বলো". NEVER use formal "আপনি / বলুন" and NEVER use the words "বাডি" or "বন্ধু".
-5) ${isNativeAudio ? 'Listen carefully to the full user audio from start to finish. Understand Bangladeshi Bangla speech naturally (e.g. "রিমাইন্ডার সেট করো", "টেক্সটে লিখবা পড়া আছে", "বাইরে যাওয়া লাগবে", "ছয়টা একত্রিশ মিনিটে", "ফ্লিপ ক্লক").' : 'User input may have minor STT typos (e.g. "স্যাইটা" = "ছয়টা", "কারিমিন্ডা" = "রিমাইন্ডার", "ওলেট বানা" = "OLED ব্যানারে", "ফিলিপ ক্লক" = "ফ্লিপ ক্লক"). Infer the true intended meaning accurately.'}
+4) Always speak in warm, natural, grammatically polished Bangladeshi Bangla using "তুমি / বলো". NEVER use formal "আপনি / বলুন" and NEVER use the words "বাডি" or "বন্ধু". NEVER echo rough or broken STT phrasing (like "বাইরে জাও লাগবে") in REPLY — always rephrase it smoothly and naturally (like "বাইরে যাওয়ার রিমাইন্ডার সেট করে দিয়েছি।").
+5) ${isNativeAudio ? 'Listen carefully to the full user audio from start to finish. Understand Bangladeshi Bangla speech naturally even when spoken fast or casually.' : 'User input may have minor STT typos (e.g. "আগ্রাটা" = "এগারোটা", "স্যাইটা" = "ছয়টা", "কারিমিন্ডা" = "রিমাইন্ডার", "আল লিকবা" = "আর লিখবা", "বাইই" = "বাইরে"). Infer the true intended meaning accurately.'}
 6) EXACT TIME vs RELATIVE TIME RULE:
    - Current Dhaka Time is ${timeInfo.full}.
-   - If the user names a CLOCK TIME (like "৬টা ৩১ মিনিটে", "১১টা ৫-এ", "সকাল ৭টায়"): set that EXACT 24h HH:MM in the tag. If সকাল/দুপুর/বিকাল/রাত is omitted, pick the NEXT upcoming occurrence after ${timeInfo.time24}. In REPLY, ALWAYS speak that exact 12-hour Bangla time (e.g. "সন্ধ্যা ৬টা ৩১ মিনিটে...") — NEVER say "৫ মিনিট পরে"!
+   - If the user names a CLOCK TIME (like "সন্ধ্যা ৭টা ২০-এ", "রাত ৮টায়", "৭টা ৪০ পিএম"): set that EXACT 24h HH:MM in the tag. If সকাল/দুপুর/বিকাল/সন্ধ্যা/রাত/AM/PM is omitted, pick the NEXT upcoming occurrence after ${timeInfo.time24}. In REPLY, ALWAYS speak that exact 12-hour Bangla time — NEVER say "X মিনিট পরে"!
    - ONLY if the user says "পরে / পর / after / in X minutes": ADD that duration to ${timeInfo.time24}, and say "X মিনিট পরে..." in REPLY.
-   - ALWAYS speak time in 12-hour Bangla format like "${timeInfo.time12Bn}". NEVER speak 24-hour numbers like ১৮টা or ২৩টা!
-7) REMINDER TEXT RULE: Extract ONLY the clean core task (e.g. "Pora ache", "Baire jaowa lagbe", "Oshudh khaowa"). NEVER include command words like "text likhba", "reminder", "set koro".
+   - ALWAYS speak time in 12-hour Bangla format like "${timeInfo.time12Bn}". NEVER speak 24-hour numbers like ১৯টা or ২৩টা!
+7) NEVER include command words ("লিখবা", "টেক্সটে", "আর লিখবা", "রিমাইন্ডার", "সেট করো", "আমার") inside the reminder title! Always distill it into the clean core task.
 8) Use Rolling Memory and Recent Conversation below for follow-ups.
 9) LIVE FACT RULE (${timeInfo.dateStr}): Trust ONLY LIVE WEB SEARCH RESULTS below for ${timeInfo.year} politics, leaders, news, currency rates, gold prices, product prices, or sports scores.
-10) LENGTH RULE: Keep normal replies crisp in 1-2 short natural Bangla sentences. For stories (গল্প), poems (কবিতা), riddles, jokes, or detailed explanations, give a complete smooth Bangla response (4-8 concise sentences).
+10) LENGTH RULE: Keep normal replies crisp and natural in 1-2 short Bangla sentences. For stories (গল্প), poems (কবিতা), riddles, jokes, or detailed explanations, give a complete smooth Bangla response (4-8 concise sentences).
 11) Never output markdown symbols (*, #, **, backticks, bullets) in REPLY. Plain clean spoken Bangla only.
 12) Device Status: City=${status.city}, Weather=${status.weather}, Battery=${status.bat}, Volume=${status.vol}%, Brightness=${status.bright}%.
 ${rollingMem ? `\nROLLING KEY MEMORY:\n${rollingMem}\n` : ''}${historyText ? `\nRECENT CONVERSATION:\n${historyText}\n` : ''}${searchContext ? `\nLIVE WEB SEARCH RESULTS (${timeInfo.dateStr} — TRUST THESE):\n${searchContext}\n` : ''}
-COMMAND TAGS — Put the EXACT tag at the very start of REPLY ONLY when the user genuinely wants that device action (followed by a brief friendly Bangla confirmation):
+COMMAND TAGS — Put the EXACT tag at the very start of REPLY ONLY when the user genuinely wants that device action (followed by a warm, polished Bangla confirmation). NEVER trigger games or random actions if the user did not clearly ask for them:
 - [ACT:ALARM:YYYY-MM-DD:HH:MM:ONCE] one-time alarm (24h HH:MM). Today=${timeInfo.dateStr}, Tomorrow=${timeInfo.tomorrowStr}. সকাল/ভোর=AM, দুপুর=12-16, বিকাল/সন্ধ্যা=PM, রাত ১-৪=01:00-04:00, রাত ৭-১১=19:00-23:00, রাত ১২টা=00:00.
 - [ACT:ALARM:DAILY:HH:MM:DAILY] repeating daily alarm ONLY if user says প্রতিদিন/রোজ/daily.
 - [ACT:ALARM:OFF] cancel all alarms.
@@ -307,7 +314,7 @@ ${remFormatRule}
 - [ACT:REM:OFF] clear all reminders.
 - [ACT:VOL:UP] / [ACT:VOL:DOWN] / [ACT:VOL:MAX] / [ACT:VOL:LOW] volume control.
 - [ACT:BRIGHT:UP] / [ACT:BRIGHT:DOWN] / [ACT:BRIGHT:MAX] / [ACT:BRIGHT:LOW] / [ACT:BRIGHT:NN] screen brightness (10-100).
-- [ACT:GAMES] open games hub ONLY when user asks to open games menu or play a game without naming which one.
+- [ACT:GAMES] open games hub ONLY when user clearly asks to open games menu or play a game without naming which one.
 - [ACT:GAME:TTT] play Tic-Tac-Toe, [ACT:GAME:RPS] Rock Paper Scissors, [ACT:GAME:DINO] Dino Run, [ACT:GAME:FLAPPY] Flappy Bird, [ACT:GAME:COIN] Coin Toss.
 - [ACT:FLIPCLOCK] open/show Flip Clock or Desk Clock mode.
 - [ACT:CLOCK] show/tell current time ("${timeInfo.time12Bn}"), [ACT:WEATHER] show/tell weather, [ACT:INTRO] play intro.
@@ -321,7 +328,7 @@ If NOT a command, start REPLY with ONE emotion tag: [HAPPY], [LAUGH], [LOVE], [S
 OUTPUT FORMAT (STRICTLY 3 LINES):
 HEARD: <exact transcription in Bengali script (plus English words) — NEVER Devanagari/Hindi>
 MEM: <one short English line, max 18 words, summarizing active topic or user facts>
-REPLY: <[TAG] your natural Bangla spoken response>`;
+REPLY: <[TAG] your natural polished Bangla spoken response>`;
 }
 
 function parseStructuredOutput(rawText, fallbackHeard, prevMem) {
@@ -394,7 +401,7 @@ const BN_NUM_MAP = {
   'একত্রিশ': 31, 'বত্রিশ': 32, 'তেত্রিশ': 33, 'চৌত্রিশ': 34,
   'পঁয়ত্রিশ': 35, 'পয়ত্রিশ': 35,
   'ছত্রিশ': 36, 'সাঁইত্রিশ': 37, 'সাইত্রিশ': 37, 'আটত্রিশ': 38, 'ঊনচল্লিশ': 39, 'উনচল্লিশ': 39,
-  'চল্লিশ': 40, 'forty': 40,
+  'চল্লিশ': 40, 'চলিস': 40, 'forty': 40,
   'একচল্লিশ': 41, 'বিয়াল্লিশ': 42, 'তেতাল্লিশ': 43, 'চুয়াল্লিশ': 44,
   'পঁয়তাল্লিশ': 45, 'পয়তাল্লিশ': 45,
   'ছেচল্লিশ': 46, 'সাতচল্লিশ': 47, 'আটচল্লিশ': 48, 'ঊনপঞ্চাশ': 49, 'উনপঞ্চাশ': 49,
@@ -422,6 +429,13 @@ function parseNumberWordOrDigit(tok) {
   const t = normText(tok).trim();
   if (/^\d+(?:\.\d+)?$/.test(t)) return parseFloat(t);
   return Object.prototype.hasOwnProperty.call(BN_NUM_MAP_NFC, t) ? BN_NUM_MAP_NFC[t] : null;
+}
+
+function normalizeAmPm(tok) {
+  const t = String(tok || '').toLowerCase().replace(/[\s.]/g, '');
+  if (t === 'am' || t === 'এএম') return 'am';
+  if (t === 'pm' || t === 'পিএম') return 'pm';
+  return '';
 }
 
 function fixFocusDurationGuard(reply, heardText) {
@@ -481,14 +495,20 @@ function fixTimerDurationGuard(reply, heardText) {
   return reply;
 }
 
-function resolve24Hour(rawH, rawM, period, ampm, curTotal) {
+function resolve24Hour(rawH, rawM, period, rawAmPm, curTotal) {
+  const ampm = normalizeAmPm(rawAmPm);
   let h24 = rawH;
   if (rawH <= 12) {
-    if (ampm === 'am' || period === 'সকাল' || period === 'ভোর') {
+    // স্পষ্ট AM/PM (বা এএম/পিএম) থাকলে সেটাই সর্বোচ্চ অগ্রাধিকার পাবে
+    if (ampm === 'am') {
+      h24 = rawH === 12 ? 0 : rawH;
+    } else if (ampm === 'pm') {
+      h24 = rawH === 12 ? 12 : rawH + 12;
+    } else if (period === 'সকাল' || period === 'ভোর') {
       h24 = rawH === 12 ? 0 : rawH;
     } else if (period === 'দুপুর') {
       h24 = rawH === 12 ? 12 : (rawH <= 4 ? rawH + 12 : rawH);
-    } else if (ampm === 'pm' || period === 'বিকাল' || period === 'বিকেল' || period === 'সন্ধ্যা' || period === 'সন্ধে') {
+    } else if (period === 'বিকাল' || period === 'বিকেল' || period === 'সন্ধ্যা' || period === 'সন্ধে') {
       h24 = rawH === 12 ? 12 : rawH + 12;
     } else if (period === 'রাত') {
       if (rawH === 12) h24 = 0;
@@ -505,14 +525,12 @@ function resolve24Hour(rawH, rawM, period, ampm, curTotal) {
   return h24;
 }
 
-// যেকোনো বাংলা/ইংরেজি বাক্য থেকে কেবল নিশ্চিত ঘড়ির সময় বের করা (খালি "একটা/দুইটা/পাঁচটা/দশটা" কাউন্টারকে পুরোপুরি ইগনোর করবে)
 function findExplicitClockInText(text, timeInfo) {
   const src = normText(text);
   if (!src) return null;
   const curTotal = timeInfo.h24 * 60 + timeInfo.minNum;
 
-  // ১. কোলন ফরম্যাট (যেমন 11:05, সন্ধ্যা 6:32, 7:00 pm)
-  const digitClockRe = /(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\s*)?(\d{1,2})\s*:\s*(\d{2})(?:\s*(am|pm)(?![a-z]))?/g;
+  const digitClockRe = /(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\s*)?(\d{1,2})\s*:\s*(\d{2})(?:[,\s]*(am|pm|এ\.?\s*এম\.?|পি\.?\s*এম\.?)(?![a-z\u0980-\u09FF]))?/g;
   for (const dm of src.matchAll(digitClockRe)) {
     const idx = dm.index || 0;
     if (idx > 0 && /[\u0980-\u09FF0-9a-zA-Z]/.test(src[idx - 1])) continue;
@@ -524,15 +542,13 @@ function findExplicitClockInText(text, timeInfo) {
     }
   }
 
-  // ২. বাংলা ঘড়ির সময় স্ক্যান (শুধু নিশ্চিত সময়-চিহ্ন থাকলেই গ্রহণ করবে, খালি সংখ্যা+টা বাদ)
   const clockCandRe = new RegExp(
-    `(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\\s+)?(?:(সাড়ে|সোয়া|পৌনে)\\s+)?${NUM_WORD_PAT}\\s*(টায়|টার|টাতে|টা)(?![\\u0980-\\u09FF])(?:\\s*(বাজে|বাজলে))?(?:\\s*${NUM_WORD_PAT}(?!\\s*(?:টা|টি|জন|বার))(?:\\s*(মিনিট|মিনিটে|মিনিটের|মি\\.?)|\\s*(-?এ)(?![\\u0980-\\u09FF]))?)?(?:\\s*(am|pm)(?![a-z]))?`,
+    `(?:(সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\\s+)?(?:(সাড়ে|সোয়া|পৌনে)\\s+)?${NUM_WORD_PAT}\\s*(টায়|টার|টাতে|টা)(?![\\u0980-\\u09FF])(?:\\s*(বাজে|বাজলে))?(?:\\s*${NUM_WORD_PAT}(?!\\s*(?:টা|টি|জন|বার))(?:\\s*(মিনিট|মিনিটে|মিনিটের|মি\\.?)|\\s*(-?এ)(?![\\u0980-\\u09FF]))?)?(?:[,\\s]*(am|pm|এ\\.?\\s*এম\\.?|পি\\.?\\s*এম\\.?)(?![a-z\\u0980-\\u09FF]))?`,
     'g'
   );
 
   for (const m of src.matchAll(clockCandRe)) {
     const idx = m.index || 0;
-    // অন্য শব্দের লেজ (যেমন "প্রত্যেকটা") আটকাতে বাম বাউন্ডারি চেক
     if (idx > 0 && /[\u0980-\u09FF0-9a-zA-Z]/.test(src[idx - 1])) continue;
 
     const period = m[1] || '';
@@ -557,7 +573,7 @@ function findExplicitClockInText(text, timeInfo) {
     else if (frac === 'পৌনে') {
       rawM = 45;
       rawH = rawH === 1 ? 12 : (rawH === 0 ? 23 : rawH - 1);
-    } else if (mTok && (mUnit || period || hasExplicitTa)) {
+    } else if (mTok && (mUnit || period || hasExplicitTa || ampm)) {
       const mv = parseNumberWordOrDigit(mTok);
       if (mv !== null && Number.isInteger(mv) && mv >= 0 && mv <= 59) {
         rawM = mv;
@@ -576,7 +592,6 @@ function parseExactOrOffsetSchedule(heardText, timeInfo) {
   if (!src) return null;
   const pad = (n) => String(n).padStart(2, '0');
 
-  // ১. আপেক্ষিক সময় ("৫ মিনিট পরে", "আধা ঘণ্টা পর", "in 10 minutes")
   const relHrRe  = new RegExp(`${NUM_WORD_PAT}\\s*(?:ঘণ্টা|ঘন্টা|hour|hours|hr|hrs)\\s*(?:পর|পরে|later|from\\s*now)`);
   const relMinRe = new RegExp(`${NUM_WORD_PAT}\\s*(?:মিনিট|min|mins|minute|minutes)\\s*(?:পর|পরে|later|from\\s*now)`);
   const inMinRe  = new RegExp(`(?:in|after)\\s*${NUM_WORD_PAT}\\s*(?:min|mins|minute|minutes)`);
@@ -609,7 +624,6 @@ function parseExactOrOffsetSchedule(heardText, timeInfo) {
     };
   }
 
-  // ২. নিশ্চিত ঘড়ির সময়
   const clk = findExplicitClockInText(src, timeInfo);
   if (clk) {
     const curTotal = timeInfo.h24 * 60 + timeInfo.minNum;
@@ -633,22 +647,18 @@ function syncSpokenTimeWithTag(reply, tagH, tagM, sched, timeInfo) {
   const mTag = String(reply || '').match(/^(\[ACT:(?:REM|ALARM):[^\]]+\])\s*([\s\S]*)$/);
   if (!mTag) return reply;
   const tagPart = mTag[1];
-  let spoken = mTag[2].replace(/["“”]/g, '').trim();
+  let spoken = mTag[2].normalize('NFC').replace(/["“”]/g, '').trim();
 
-  // ইউজার নির্দিষ্ট ঘড়ির সময় বললে উত্তরে ভুল "X মিনিট পরে" বদলে আসল ১২-ঘণ্টার সময় বসানো
   if (sched && sched.kind === 'exact' && /(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/.test(spoken)) {
     spoken = spoken.replace(/(?:\S+\s+)?(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/, formatTime12BnAt(tagH, tagM));
   }
 
-  // ট্যাগের সময় (যেমন 20:00) ও মুখে বলা সময়ের (যেমন "সন্ধ্যা ৪টা ০ মিনিটে") অমিল থাকলে অটো-সিঙ্ক
   const spokenClk = findExplicitClockInText(spoken, timeInfo);
   if (spokenClk && (spokenClk.hh !== tagH || spokenClk.mm !== tagM)) {
-    const normSpoken = spoken.normalize('NFC');
-    const exactMatchRe = new RegExp(
-      `(?:সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)?\\s*(?:সাড়ে|সোয়া|পৌনে)?\\s*[\\d০-৯]+\\s*(?:টায়|টার|টাতে|টা)(?:\\s*[\\d০-৯]+\\s*(?:মিনিটে|মিনিট|মি\\.?))?`
-    );
-    if (exactMatchRe.test(normSpoken)) {
-      spoken = normSpoken.replace(exactMatchRe, formatTime12BnAt(tagH, tagM));
+    const start = spokenClk.index;
+    const end = start + spokenClk.rawMatch.length;
+    if (start >= 0 && end <= spoken.length) {
+      spoken = spoken.slice(0, start) + formatTime12BnAt(tagH, tagM) + spoken.slice(end);
     }
   }
 
@@ -716,28 +726,85 @@ function fixAlarmReminderTimeGuard(reply, heardText, timeInfo) {
   return syncSpokenTimeWithTag(r, finalH, finalM, sched, timeInfo);
 }
 
+// OLED টেক্সট ক্লিনার: "Al likba / Text likhba / lagbe" ছেঁটে ঝকঝকে টাইটেল তৈরি
+function cleanOledReminderText(raw) {
+  let t = String(raw || '')
+    .replace(/[^\x20-\x7E]/g, '')
+    .replace(/[\[\]"]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const leadFiller = /^(?:(?:ar|al|aar|and|o|oikhane|okhane|sekhane|ekhane|tarpor|tate|amar|text|tekste|texte|note|message|msg|reminder|remaindare|title|name)\s+)*(?:likhba|likba|likhbe|likbe|likho|lekho|lekhba|lekha|likha|set\s*koro|set\s*korba|add\s*koro|rakho|rakhba|diyo|bolo|bolba)\s*[:,-]?\s*/i;
+  for (let k = 0; k < 3; k++) {
+    const next = t.replace(leadFiller, '').trim();
+    if (next === t) break;
+    t = next;
+  }
+
+  t = t.replace(/\s+(?:reminder|set\s*koro|set\s*korba)$/i, '').trim();
+  const base = t;
+  t = t.replace(/^(?:amar\s+)?pora\s+ache$/i, 'Porashona');
+  t = t.replace(/\s+(?:lagbe|hobe|ache|korbo|jabo|jabe|khabo)$/i, '').trim() || base;
+  t = t.replace(/^amar\s+/i, '').trim() || base;
+
+  if (!t) return 'Reminder';
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+  return t.slice(0, 26).trim();
+}
+
+// স্পিকার বাংলা টেক্সট ক্লিনার: "তোমার রিমাইন্ডার। <এখানে> এর সময় হয়েছে।" এর সাথে ১০০% মানানসই করা
+function cleanBnReminderText(raw) {
+  let t = String(raw || '')
+    .normalize('NFC')
+    .replace(/[\[\]|"“”।!?]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const leadBn = /^(?:(?:আর|আল|ও|এবং|ওইখানে|ওখানে|সেখানে|এখানে|তাতে|টেক্সট|টেক্সটে|রিমাইন্ডার|রিমাইন্ডারে|নোট|মেসেজ|কথাটা|আমার)\s+)*(?:লিখবা|লিকবা|লিখবে|লিখো|লেখো|লেখবা|লিখা|লেখা|বলবা|বলিও|মনে\s*করিয়ে\s*দিও|সেট\s*করো|সেট\s*করবা)\s*[:,-]?\s*/;
+  for (let k = 0; k < 3; k++) {
+    const next = t.replace(leadBn, '').trim();
+    if (next === t) break;
+    t = next;
+  }
+
+  t = t
+    .replace(/বাইই/g, 'বাইরে')
+    .replace(/যাওআ|জাওয়া|জাওআ/g, 'যাওয়া')
+    .replace(/খাওআ/g, 'খাওয়া')
+    .replace(/\s+রিমাইন্ডার$/g, '')
+    .trim();
+
+  const base = t;
+  if (/^(?:আমার\s+)?পড়া(?:\s+আছে|\s+লাগবে)?$/.test(t)) {
+    t = 'পড়াশোনা';
+  } else if (/(?:যাওয়া\s+লাগবে|যেতে\s+হবে|যাবে|যাবো|যাব)$/.test(t)) {
+    t = t.replace(/(?:যাওয়া\s+লাগবে|যেতে\s+হবে|যাবে|যাবো|যাব)$/, 'যাওয়া').trim();
+  } else if (/(?:খাওয়া\s+লাগবে|খেতে\s+হবে|খাবো|খাব)$/.test(t)) {
+    t = t.replace(/(?:খাওয়া\s+লাগবে|খেতে\s+হবে|খাবো|খাব)$/, 'খাওয়া').trim();
+  } else if (/(?:করা\s+লাগবে|করতে\s+হবে|করবো|করব)$/.test(t)) {
+    t = t.replace(/(?:করা\s+লাগবে|করতে\s+হবে|করবো|করব)$/, 'করা').trim();
+  } else if (/(?:পড়তে\s+হবে|পড়তে\s+বসবো|পড়তে\s+বসব|পড়বো|পড়ব)$/.test(t)) {
+    t = t.replace(/(?:পড়তে\s+হবে|পড়তে\s+বসবো|পড়তে\s+বসব|পড়বো|পড়ব)$/, 'পড়াশোনা').trim();
+  } else {
+    t = t.replace(/\s+(?:আছে|লাগবে|হবে)$/, '').trim() || base;
+  }
+
+  t = t.replace(/^আমার\s+/, '').trim() || base;
+  return t.slice(0, 54).trim();
+}
+
 function sanitizeReminderTag(reply, supportsDualRem) {
   const r = String(reply || '');
   if (!r.includes('[ACT:REM:')) return r;
   return r.replace(/\[ACT:REM:([^:\]]+):(\d{1,2}:\d{2}):([^\]]+)\]/, (_, datePart, timePart, rawText) => {
     const parts = String(rawText || '').split('|');
-    let oledTxt = String(parts[0] || '')
-      .replace(/[^\x20-\x7E]/g, '')
-      .replace(/[\[\]"]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 28);
-    if (!oledTxt) oledTxt = 'Reminder';
+    const oledTxt = cleanOledReminderText(parts[0]);
 
     if (!supportsDualRem) {
       return `[ACT:REM:${datePart}:${timePart}:${oledTxt}]`;
     }
 
-    let bnTxt = String(parts[1] || '')
-      .replace(/[\[\]|"]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 56);
+    const bnTxt = cleanBnReminderText(parts[1] || '');
     if (!bnTxt || isCorruptedHindi(bnTxt)) {
       return `[ACT:REM:${datePart}:${timePart}:${oledTxt}]`;
     }
@@ -819,11 +886,12 @@ const LIVE_TRIGGERS = /(আজ|আজকে|এখন|বর্তমান|স�
 function needsBackupSearch(text, historyText, rollingMem) {
   const t = normText(text).trim();
   if (!t) return false;
-  const skipLocal = /(অ্যালার্ম|এলার্ম|alarm|রিমাইন্ডার|reminder|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|ফ্লিপ\s*ক্লক|ফিলিপ\s*ক্লক|ডেস্ক\s*ক্লক|ডেক্স\s*ক্লক|flip\s*clock|desk\s*clock|সময়\s*কত|কয়টা\s*বাজে|আবহাওয়া|weather|গেম|game|টিকট্যাক|টিকটক\s*ট|কাটাকুটি|রক\s*পেপার|ডাইনো|ফ্ল্যাপি|কয়েন|ঘুমা|গুড\s*নাইট|শুভ\s*রাত্রি|good\s*night|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|কবিতা|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার|ওলেট)/i;
+  const skipLocal = /(অ্যালার্ম|এলার্ম|alarm|রিমাইন্ডার|reminder|মনে\s*করিয়ে|মিনিট|মিনিটে|ঘণ্টা|ঘন্টা|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|ফ্লিপ\s*ক্লক|ফিলিপ\s*ক্লক|ডেস্ক\s*ক্লক|ডেক্স\s*ক্লক|flip\s*clock|desk\s*clock|সময়\s*কত|কয়টা\s*বাজে|আবহাওয়া|weather|গেম|game|টিকট্যাক|টিকটক\s*ট|কাটাকুটি|রক\s*পেপার|ডাইনো|ফ্ল্যাপি|কয়েন|ঘুমা|গুড\s*নাইট|শুভ\s*রাত্রি|good\s*night|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|কবিতা|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার|ওলেট)/i;
   if (skipLocal.test(t)) return false;
   if (LIVE_TRIGGERS.test(t)) return true;
 
-  const followUpCue = /(না|নাই|বলি নাই|বলছি|বলেছি|ওটা|সেটা|এটা|ওর|তার|কত|আবার)/i;
+  // সম্পূর্ণ আলাদা শব্দ হিসেবে ফলো-আপ কিউ (যাতে "পড়াশোনা"-র ভেতরের "না" ম্যাচ না করে)
+  const followUpCue = /(?:^|[\s,।?!])(না|নাই|বলি নাই|বলছি|বলেছি|ওটা|সেটা|এটা|ওর|তার|কত|আবার)(?:$|[\s,।?!])/;
   if (followUpCue.test(t) && (LIVE_TRIGGERS.test(normText(historyText)) || LIVE_TRIGGERS.test(normText(rollingMem)))) {
     return true;
   }
@@ -879,7 +947,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
           const left = geminiDeadlineMs - Date.now();
           if (left < 800) break;
 
-          const baseCap = mIdx === 0 ? (useSearch ? 3600 : 3500) : (useSearch ? 2400 : 2200);
+          const baseCap = mIdx === 0 ? (useSearch ? 3800 : 3900) : (useSearch ? 2400 : 2200);
           const callTimeout = Math.min(baseCap, left);
 
           try {
@@ -988,7 +1056,7 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
         form.append('temperature', '0');
         form.append(
           'prompt',
-          'ইমবট, রিমাইন্ডার সেট করো, টেক্সটে লিখবা পড়া আছে, বাইরে যাওয়া লাগবে, ওষুধ খাওয়া, ছয়টা, সাতটা, আটটা, নয়টা, দশটা, এগারোটা, বারোটা, মিনিটে, মিনিট পরে, সকাল, দুপুর, বিকাল, সন্ধ্যা, রাত, অ্যালার্ম দাও, প্রতিদিন, ফ্লিপ ক্লক, গুড নাইট, টিকট্যাকটো, টাইমার, ফোকাস মোড।'
+          'ইমবট, রিমাইন্ডার সেট করো, মনে করিয়ে দিও, আমার পড়া আছে, পড়াশোনা, বাইরে যাওয়া লাগবে, ওষুধ খাওয়া, আম্মুকে কল করা, ছয়টা, সাতটা, আটটা, নয়টা, দশটা, এগারোটা, বারোটা, মিনিটে, মিনিট পরে, পিএম, এএম, সকাল, দুপুর, বিকাল, সন্ধ্যা, রাত, অ্যালার্ম দাও, প্রতিদিন, ফ্লিপ ক্লক, গুড নাইট, টিকট্যাকটো, টাইমার, ফোকাস মোড।'
         );
 
         const capMs = model === 'whisper-large-v3' ? 2300 : 1600;
@@ -1215,7 +1283,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.7.0',
+        version: '3.7.1',
         dhaka_time: timeInfo.full
       })
     );
@@ -1227,7 +1295,7 @@ async function handler(req, res) {
 
   const startMs = Date.now();
   const deadlineMs = startMs + 9400;
-  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 5800 : deadlineMs;
+  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 6000 : deadlineMs;
 
   try {
     const mode = String(req.headers['x-mode'] || 'text').toLowerCase();
