@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v3.8.0 — Verified Final: Full-Budget Gemini + Strict JSON Intent Engine + Full Whisper-v3 Fallback + Clean Audio Gain
+// IMBOT Cloud Engine v3.8.1 — Complete Verified File: Fast Flash-Lite Primary + Strict JSON Intent Engine + Clean Fallback
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -31,15 +31,15 @@ const VALID_EMOTIONS = new Set([
   'CONFUSED', 'ANGRY', 'SAD', 'COOL', 'HOT', 'SHIVER', 'DIZZY'
 ]);
 
-// মডেল অনুযায়ী ফাস্ট থিংকিং কনফিগ ক্যাশ (0=thinkingBudget:0, 1=thinkingLevel:MINIMAL, 2=thinkingLevel:LOW, 3=none)
+// মডেল অনুযায়ী ফাস্ট থিংকিং কনফিগ ক্যাশ (0=thinkingBudget:0, 1=thinkingLevel:MINIMAL, 3=none)
 const modelThinkCache = {};
 
 function normBn(s) {
   return String(s || '')
     .normalize('NFC')
-    .replace(/\u09AF\u09BC/g, '\u09DF') // য+় -> য়
-    .replace(/\u09A1\u09BC/g, '\u09DC') // ড+় -> ড়
-    .replace(/\u09A2\u09BC/g, '\u09DD'); // ঢ+় -> ঢ়
+    .replace(/\u09AF\u09BC/g, '\u09DF')
+    .replace(/\u09A1\u09BC/g, '\u09DC')
+    .replace(/\u09A2\u09BC/g, '\u09DD');
 }
 
 function isCorruptedHindi(text) {
@@ -197,7 +197,6 @@ function decodeImaAdpcmSamples(rawBuf) {
   return { samples, sampleRate };
 }
 
-// mic.h-এ অলরেডি AGC আছে, তাই সার্ভারে ডাবল-নয়েজ না বাড়িয়ে হালকা ক্লিন লেভেলিং (সর্বোচ্চ 2.8x)
 function normalizeToCleanPcmWav(rawBuf) {
   if (!rawBuf || rawBuf.length < 16) return rawBuf;
 
@@ -302,7 +301,7 @@ RULES:
 1) BANGLA SCRIPT LOCK: User speaks Bangladeshi Bangla (+ English words like reminder, alarm, timer, Flip Clock, PM, AM, OLED). NEVER output Hindi/Devanagari script! Always use Bengali script (বাংলা অক্ষর).
 2) Identity: Name is "ইমবট". Mention creator ("আমাকে আল ইমরান বানিয়েছেন।") ONLY if explicitly asked who made you.
 3) Tone: Friendly conversational Bangladeshi Bangla ("তুমি/বলো", NEVER "আপনি/বাডি/বন্ধু"). Polish rough speech smoothly into natural spoken Bangla. Plain text only (no *, #, markdown).
-4) ${isNativeAudio ? 'Listen carefully to the ENTIRE audio (numbers, minutes, task) before answering.' : 'Fix minor STT typos intelligently (e.g. "আগ্রাটা"="এগারোটা", "স্যাইটা"="ছয়টা", "কারিমিন্ডা"="রিমাইন্ডার", "আল লিকবা"="আর লিখবা").'}
+4) ${isNativeAudio ? 'Listen carefully to the ENTIRE audio (numbers, minutes, task) before answering.' : 'Fix minor STT typos intelligently based on Bangladeshi Bangla context.'}
 5) Time Logic:
    - Clock time (e.g. "সন্ধ্যা ৭টা ২৯ মিনিটে", "রাত ৮টায়"): set exact 24h HH:MM. If period/AM/PM omitted, pick next upcoming occurrence after ${timeInfo.time24}. Speak 12h Bangla ("সন্ধ্যা ৭টা ২৯ মিনিটে"), NEVER 24h ("১৯টা") and NEVER "X মিনিট পরে".
    - Relative time ONLY if user says "পরে/পর/after/in X min": add to ${timeInfo.time24}.
@@ -1093,7 +1092,8 @@ function fastInstantSearchQuery(userText, timeInfo) {
 
 async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, trySearchFirst, geminiDeadlineMs, wantJsonMode) {
   const gem429 = [];
-  const models = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
+  // ফাস্ট flash-lite আগে (১.৫-২.৫ সেকেন্ডে অডিও প্রসেস করে), ব্যর্থ/429 হলেই কেবল heavy flash
+  const models = ['gemini-flash-lite-latest', 'gemini-flash-latest'];
   const toolModes = trySearchFirst ? [true, false] : [false];
   let lastErr = 'ok';
 
@@ -1103,8 +1103,10 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
 
     for (let mIdx = 0; mIdx < models.length; mIdx++) {
       const model = models[mIdx];
+      const isLite = model.includes('lite');
+      const mTag = isLite ? 'l' : 'f';
       const remBeforeModel = geminiDeadlineMs - Date.now();
-      if (remBeforeModel < 1200) break;
+      if (remBeforeModel < 1100) break;
 
       const parts = wavBuffer
         ? [
@@ -1113,20 +1115,19 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
           ]
         : [{ text: `${sysPrompt}\n\nUser says: ${userText}` }];
 
+      // flash-lite-এ thinkingConfig না পাঠালেই জিরো 400 ও সবচেয়ে ফাস্ট রেসপন্স
       let thinkMode = Object.prototype.hasOwnProperty.call(modelThinkCache, model)
         ? modelThinkCache[model]
-        : 0;
-      let useJsonMime = Boolean(wantJsonMode && !trySearchFirst);
+        : (isLite ? 3 : 0);
 
       for (const useSearch of toolModes) {
-        if (useSearch) useJsonMime = false;
+        let useJsonMime = Boolean(wantJsonMode && !useSearch);
 
         for (let attempt = 0; attempt < 4; attempt++) {
           const left = geminiDeadlineMs - Date.now();
           if (left < 900) break;
 
-          // প্রাইমারি অডিওতে পূর্ণ ৫.৪ সেকেন্ড বাজেট (৪২৯ এলে ~০.৩ সেকেন্ডেই পরের মডেলে চলে যাবে)
-          const baseCap = mIdx === 0 ? (useSearch ? 3600 : 5400) : (useSearch ? 2500 : 3400);
+          const baseCap = isLite ? (useSearch ? 3600 : 4200) : (useSearch ? 3200 : 3400);
           const callTimeout = Math.min(baseCap, left);
 
           try {
@@ -1138,8 +1139,6 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
               genCfg.thinkingConfig = { thinkingBudget: 0 };
             } else if (thinkMode === 1) {
               genCfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
-            } else if (thinkMode === 2) {
-              genCfg.thinkingConfig = { thinkingLevel: 'LOW' };
             }
 
             const bodyObj = {
@@ -1161,7 +1160,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
             );
 
             if (resp.status === 429) {
-              lastErr = '429';
+              lastErr = `${mTag}:429`;
               if (useSearch) break;
               hitPlain429++;
               break;
@@ -1174,15 +1173,15 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
                 continue;
               }
               if (thinkMode < 3) {
-                thinkMode++;
+                thinkMode = thinkMode === 0 ? 1 : 3;
                 modelThinkCache[model] = thinkMode;
                 continue;
               }
-              lastErr = useSearch ? '400g' : '400';
+              lastErr = `${mTag}:${useSearch ? '400g' : '400'}`;
               break;
             }
             if (!resp.ok) {
-              lastErr = String(resp.status);
+              lastErr = `${mTag}:${resp.status}`;
               break;
             }
 
@@ -1209,10 +1208,11 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
                 lastErr: 'ok'
               };
             }
-            lastErr = 'empty';
+            lastErr = `${mTag}:empty`;
             break;
-          } catch (_) {
-            lastErr = 'to';
+          } catch (e) {
+            const isTo = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+            lastErr = `${mTag}:${isTo ? 'to' : 'net'}`;
             break;
           }
         }
@@ -1228,7 +1228,6 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
 function cleanWhisperTranscript(txt) {
   return normBn(txt)
     .replace(/\uFFFD/g, '')
-    // Whisper-এর পুনরাবৃত্তি হ্যালুসিনেশন ("ট্যাকট্যাকট্যাকট্যাক") ছেঁটে পরিষ্কার করা
     .replace(/(.{2,6})\1{2,}/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1236,7 +1235,6 @@ function cleanWhisperTranscript(txt) {
 
 async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
   const groq429 = [];
-  // বাংলা একুরেসির জন্য সবসময় আগে ফুল whisper-large-v3 (turbo নয়)
   const models = ['whisper-large-v3', 'whisper-large-v3-turbo'];
   let sttAttempted = false;
 
@@ -1257,12 +1255,12 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
           'ইমবট, রিমাইন্ডার সেট করো, মনে করিয়ে দিও, আমার পড়া আছে, পড়াশোনা, বাইরে যাওয়া লাগবে, ওষুধ খাওয়া, আম্মুকে কল করা, ছয়টা, সাতটা, আটটা, নয়টা, দশটা, এগারোটা, বারোটা, আটাশ, ঊনত্রিশ, ত্রিশ, মিনিটে, মিনিট পরে, পিএম, এএম, সকাল, দুপুর, বিকাল, সন্ধ্যা, রাত, অ্যালার্ম দাও, প্রতিদিন, ফ্লিপ ক্লক, গুড নাইট, টিকট্যাকটো, টাইমার, ফোকাস মোড।'
         );
 
-        const capMs = model === 'whisper-large-v3' ? 2300 : 1400;
+        const capMs = model === 'whisper-large-v3' ? 2000 : 1200;
         const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${groqKeys[i]}` },
           body: form,
-          signal: AbortSignal.timeout(Math.min(capMs, left - 200))
+          signal: AbortSignal.timeout(Math.min(capMs, Math.max(500, left - 200)))
         });
 
         if (resp.status === 429) {
@@ -1485,7 +1483,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.8.0',
+        version: '3.8.1',
         dhaka_time: timeInfo.full
       })
     );
@@ -1497,7 +1495,7 @@ async function handler(req, res) {
 
   const startMs = Date.now();
   const deadlineMs = startMs + 9500;
-  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 5900 : deadlineMs;
+  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 6400 : deadlineMs;
 
   try {
     const mode = String(req.headers['x-mode'] || 'text').toLowerCase();
@@ -1541,7 +1539,7 @@ async function handler(req, res) {
     let gErr = 'no-key';
     let qErr = 'no-key';
 
-    // ১. ফুল-বাজেট ফাস্ট Gemini + স্ট্রিক্ট JSON ইন্টেন্ট ইঞ্জিন
+    // ১. ফাস্ট flash-lite প্রাইমারি + স্ট্রিক্ট JSON ইন্টেন্ট ইঞ্জিন
     if (geminiKeys.length > 0) {
       const trySearchFirst = isAudio ? false : needsBackupSearch(userText, historyText, rollingMem);
       const useJson = !trySearchFirst;
@@ -1567,7 +1565,7 @@ async function handler(req, res) {
       }
     }
 
-    // ২. লাইভ তথ্য লাগলে তবেই দ্রুত ওয়েব সার্চ রিফ্রেশ (Google Search-এ JSON mime বন্ধ রাখা হয়েছে)
+    // ২. লাইভ তথ্য লাগলে তবেই দ্রুত ওয়েব সার্চ রিফ্রেশ
     if (
       finalReply &&
       !finalReply.includes('[ACT:') &&
