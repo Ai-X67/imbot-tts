@@ -1,8 +1,9 @@
-// IMBOT Cloud Engine v4.1.1 — Pure Gemini (Zero Groq, Working Models Only) + DSP Filter + Clock/Weather Fix
+// IMBOT Cloud Engine v4.1.2 — Pure Gemini (Fast fll-First + Hedged Parallel + 503 Auto-Retry + DSP Filter)
 
-const TOTAL_DEADLINE_MS    = 16000;
-const PRIMARY_CALL_CAP_MS  = 8500;
-const FALLBACK_CALL_CAP_MS = 6500;
+const TOTAL_DEADLINE_MS   = 15500;
+const HEDGE_DELAY_MS      = 2400;
+const FLL_CALL_CAP_MS     = 8000;
+const FL_CALL_CAP_MS      = 8500;
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -127,7 +128,7 @@ function getDhakaTimeInfo() {
     time12En,
     time12Bn,
     dayName: days[d.getUTCDay()],
-    full: `${days[d.getUTCDay()]}, ${yyyy}-${mm}-${dd} | 24h: ${hh}:${min} | 12h: ${time12En} (${time12Bn}) [Dhaka, UTC+6]`
+    full: `${days[d.getUTCDay()]}, ${yyyy}-${mm}-${dd} | 24h: ${hh}:${min} | 12h: ${time12En} (${time12Bn}) [Dhaka]`
   };
 }
 
@@ -386,53 +387,41 @@ function preprocessAudioToCleanWav(rawBuf) {
 
 function buildSystemPrompt(timeInfo, status, searchContext, historyText, rollingMem, supportsDualRem, jsonMode) {
   const ctxLines = [
-    `Now(Dhaka): ${timeInfo.full} | Today=${timeInfo.dateStr} | Tomorrow=${timeInfo.tomorrowStr}`,
+    `Now: ${timeInfo.full} | Today=${timeInfo.dateStr} | Tomorrow=${timeInfo.tomorrowStr}`,
     `Device: City=${status.city}, Weather=${status.weather}, Bat=${status.bat}, Vol=${status.vol}%, Bright=${status.bright}%`
   ];
   if (rollingMem) ctxLines.push(`Memory: ${rollingMem}`);
   if (historyText) ctxLines.push(`Recent:\n${historyText}`);
-  if (searchContext) ctxLines.push(`LIVE WEB RESULTS (${timeInfo.dateStr} — TRUST THESE):\n${searchContext}`);
+  if (searchContext) ctxLines.push(`LIVE WEB (${timeInfo.dateStr}):\n${searchContext}`);
 
-  const coreRules = `You are IMBOT (ইমবট), a warm, intelligent personal Bangla desktop AI assistant for Bangladesh.
+  const coreRules = `You are IMBOT (ইমবট), a warm Bangladeshi Bangla desktop AI assistant.
 RULES:
-1) BANGLA SCRIPT LOCK: Write Bangla ONLY in standard Bengali script plus natural English words (reminder, alarm, timer, Flip Clock, PM, AM, OLED). NEVER output Hindi/Devanagari script!
-2) Identity: Name is "ইমবট". Mention creator ("আমাকে আল ইমরান বানিয়েছেন।") ONLY if explicitly asked who built/made you.
-3) Tone: Natural Bangladeshi Bangla ("তুমি/বলো", NEVER "আপনি/বাডি/বন্ধু"). Plain spoken text only (no *, #, markdown, or parenthetical 24h times like (21:58)).
-4) Listen carefully to the FULL audio from start to finish, especially Bengali clock numbers and task intent.
-5) Time Rules:
-   - Exact clock time (e.g. "রাত ৮টা ১৯ মিনিটে", "৯টা ৪ মিনিটে"): set exact 24h HH:MM. If period/AM/PM is omitted, pick the next upcoming occurrence after ${timeInfo.time24}. Speak 12-hour Bangla time in reply.
-   - Relative time ONLY when user gives a duration ("১০ মিনিট পরে", "১ ঘণ্টা পর"): add to ${timeInfo.time24}. If user only says "একটু পরে" without a number, set intent="CHAT", emotion="CONFUSED", and politely ask how many minutes/what exact time.
-   - সকাল/ভোর=AM, দুপুর=12-16, বিকাল/সন্ধ্যা=PM, রাত ১-৪=01-04, রাত ৭-১১=19-23, রাত ১২টা=00:00.
-6) Smart Reminders:
-   - Extract the core task from natural speech ("একটু পরে রান্না করা লাগবে", "রাত ৮টায় একটা কাজ আছে", "বাইরে যাব", "পড়া আছে"). NEVER keep filler words ("লিখবা/আমার/রিমাইন্ডার/সেট করো/মনে করিয়ে দিও").
-   - "oled": Title Case Banglish/English (max 24 ASCII chars, e.g. "Ranna", "Jaruri Kaj", "Porashona", "Baire Jaowa").
-   - "bn_voice": clean Bangla noun/gerund (max 22 chars, NO trailing "আছে/লাগবে/হবে/করবো") fitting "তোমার রিমাইন্ডার। <bn_voice> এর সময় হয়েছে।" (e.g. "রান্না করা", "জরুরি কাজ", "পড়াশোনা", "বাইরে যাওয়া").
-   - Confirm warmly WITH the exact 12-hour Bangla time and polished task name.
-7) Length: 1-2 crisp Bangla sentences normally; 4-7 complete sentences for stories/poems/riddles/explanations.
+- BANGLA ONLY (no Hindi/Devanagari). Natural Bangladeshi Bangla ("তুমি/বলো", never "আপনি/বাডি"). Plain spoken text only (no *, #, markdown, or 24h times in reply).
+- Mention creator ("আমাকে আল ইমরান বানিয়েছেন।") ONLY if asked who made you.
+- Listen to FULL audio carefully, especially Bengali numbers and tasks.
+- Time: Exact clock -> 24h HH:MM (if AM/PM omitted, pick next occurrence after ${timeInfo.time24}; সকাল/ভোর=AM, দুপুর=12-16, বিকাল/সন্ধ্যা=PM, রাত ১-৪=01-04, রাত ৭-১১=19-23, রাত ১২=00:00). Relative duration ("১০ মিনিট পর") -> add to ${timeInfo.time24}. Vague "একটু পরে" -> intent="CHAT", emotion="CONFUSED", ask exact time. Always speak 12h Bangla time in reply.
+- Reminders: Extract core task only (no "লিখবা/আমার/রিমাইন্ডার/সেট করো"). "oled": Title Case ASCII max 24 chars ("Baire Jaowa", "Porashona", "Ranna"). "bn_voice": clean Bangla phrase max 22 chars ("বাইরে যাওয়া", "পড়াশোনা", "রান্না করা"). Confirm with exact 12h Bangla time + task.
+- Length: 1-2 crisp Bangla sentences (4-7 for stories/poems/riddles).
 ${ctxLines.join('\n')}`;
 
   if (jsonMode) {
     return `${coreRules}
 
-INTENTS (default "CHAT" unless user requests a device action):
-- "CHAT": general chat/Q&A ("emotion": HAPPY|LAUGH|LOVE|SHY|WINK|AMAZED|SHOCKED|CONFUSED|ANGRY|SAD|COOL|HOT|SHIVER|DIZZY)
-- "CLOCK": user asks current time / কয়টা বাজে / সময় কত / সময় দেখাও (in "reply", speak current time ${timeInfo.time12Bn} in natural Bangla)
-- "WEATHER": user asks current weather / ওয়েদার কেমন / আবহাওয়া কেমন / তাপমাত্রা কত / ওয়েদার দেখাও (in "reply", describe Device Weather=${status.weather} for ${status.city} in natural Bangla)
-- "FLIPCLOCK": open flip clock / desk clock
-- "REM": set reminder ("date":"YYYY-MM-DD" or "DAILY", "time":"HH:MM" 24h, "repeat":"ONCE"|"DAILY", "oled", "bn_voice")
-- "REM_OFF": clear all reminders
-- "ALARM": set alarm ("date", "time":"HH:MM", "repeat":"ONCE"|"DAILY")
-- "ALARM_OFF": cancel all alarms | "ALARM_DEL": delete one alarm ("time":"HH:MM")
-- "TIMER": countdown in SECONDS ("val":"60") | "TIMER_OFF"
-- "FOCUS": focus mode in MINUTES ONLY ("val":"25") | "FOCUS_OFF"
-- "VOL": "val":"UP"|"DOWN"|"MAX"|"LOW"
-- "BRIGHT": "val":"UP"|"DOWN"|"MAX"|"LOW"|"10".."100"
+INTENTS (default "CHAT"):
+- "CHAT" ("emotion": HAPPY|LAUGH|LOVE|SHY|WINK|AMAZED|SHOCKED|CONFUSED|ANGRY|SAD|COOL|HOT|SHIVER|DIZZY)
+- "CLOCK": current time / কয়টা বাজে / সময় কত (speak ${timeInfo.time12Bn})
+- "WEATHER": current weather / ওয়েদার / আবহাওয়া (describe ${status.weather} for ${status.city})
+- "FLIPCLOCK" | "INTRO" | "SLEEP"
+- "REM": ("date":"YYYY-MM-DD"|"DAILY", "time":"HH:MM", "repeat":"ONCE"|"DAILY", "oled", "bn_voice") | "REM_OFF"
+- "ALARM": ("date", "time":"HH:MM", "repeat":"ONCE"|"DAILY") | "ALARM_OFF" | "ALARM_DEL" ("time":"HH:MM")
+- "TIMER": seconds ("val":"60") | "TIMER_OFF"
+- "FOCUS": minutes ("val":"25") | "FOCUS_OFF"
+- "VOL": "UP"|"DOWN"|"MAX"|"LOW" | "BRIGHT": "UP"|"DOWN"|"MAX"|"LOW"|"10".."100"
 - "GAMES" | "GAME_TTT" | "GAME_RPS" | "GAME_DINO" | "GAME_FLAPPY" | "GAME_COIN"
-- "INTRO" | "SLEEP"
-- "TEXT": scroll OLED banner ("val": clean ASCII Banglish max 90 chars)
+- "TEXT": scroll ASCII Banglish ("val" max 90 chars)
 
-OUTPUT ONLY ONE VALID JSON OBJECT:
-{"heard":"<accurate Bangla transcript>","mem":"<short English memory max 16 words>","intent":"CHAT","date":"","time":"","repeat":"ONCE","oled":"","bn_voice":"","val":"","emotion":"HAPPY","reply":"<natural Bangla spoken response without any [TAG]>"}`;
+OUTPUT ONLY ONE JSON OBJECT:
+{"heard":"<Bangla transcript>","mem":"<short English memory max 14 words>","intent":"CHAT","date":"","time":"","repeat":"ONCE","oled":"","bn_voice":"","val":"","emotion":"HAPPY","reply":"<Bangla spoken response without [TAG]>"}`;
   }
 
   const remTag = supportsDualRem
@@ -441,12 +430,12 @@ OUTPUT ONLY ONE VALID JSON OBJECT:
 
   return `${coreRules}
 
-Start REPLY with ONE tag: [HAPPY]/[LAUGH]/[LOVE]/[SHY]/[WINK]/[AMAZED]/[SHOCKED]/[CONFUSED]/[ANGRY]/[SAD]/[COOL]/[HOT]/[SHIVER]/[DIZZY] OR device tag (${remTag}, [ACT:REM:OFF], [ACT:ALARM:YYYY-MM-DD:HH:MM:ONCE], [ACT:ALARM:DAILY:HH:MM:DAILY], [ACT:ALARM:OFF], [ACT:TIMER:SEC], [ACT:FOCUS:MIN], [ACT:FLIPCLOCK], [ACT:CLOCK], [ACT:WEATHER], [ACT:SLEEP], [ACT:TEXT:BANGLISH], [ACT:GAMES], [ACT:GAME:TTT/RPS/DINO/FLAPPY/COIN], [ACT:VOL:UP/DOWN/MAX/LOW], [ACT:BRIGHT:UP/DOWN/MAX/LOW/NN]).
+Start REPLY with ONE tag: [HAPPY]/[LAUGH]/[LOVE]/[SHY]/[WINK]/[AMAZED]/[SHOCKED]/[CONFUSED]/[ANGRY]/[SAD]/[COOL]/[HOT]/[SHIVER]/[DIZZY] OR (${remTag}, [ACT:REM:OFF], [ACT:ALARM:YYYY-MM-DD:HH:MM:ONCE], [ACT:ALARM:DAILY:HH:MM:DAILY], [ACT:ALARM:OFF], [ACT:TIMER:SEC], [ACT:FOCUS:MIN], [ACT:FLIPCLOCK], [ACT:CLOCK], [ACT:WEATHER], [ACT:SLEEP], [ACT:TEXT:BANGLISH], [ACT:GAMES], [ACT:GAME:TTT/RPS/DINO/FLAPPY/COIN], [ACT:VOL:UP/DOWN/MAX/LOW], [ACT:BRIGHT:UP/DOWN/MAX/LOW/NN]).
 
 STRICT 3-LINE FORMAT:
 HEARD: <Bangla transcription>
-MEM: <short English memory max 16 words>
-REPLY: <[TAG] natural Bangla response>`;
+MEM: <short English memory max 14 words>
+REPLY: <[TAG] Bangla response>`;
 }
 
 const BN_NUM_MAP = {
@@ -1214,125 +1203,271 @@ function fastInstantSearchQuery(userText, timeInfo) {
   return `${userText} ${timeInfo.year} Bangladesh`;
 }
 
+function raceFirstSuccess(promises) {
+  return new Promise((resolve) => {
+    let remaining = promises.length;
+    if (remaining === 0) return resolve({ winner: null, results: [] });
+    const results = [];
+    let settled = false;
+
+    for (const p of promises) {
+      Promise.resolve(p)
+        .then((res) => {
+          if (settled) return;
+          results.push(res);
+          if (res && res.ok) {
+            settled = true;
+            resolve({ winner: res, results });
+            return;
+          }
+          remaining--;
+          if (remaining === 0) {
+            settled = true;
+            resolve({ winner: null, results });
+          }
+        })
+        .catch(() => {
+          if (settled) return;
+          results.push({ ok: false, status: 0, err: 'exc' });
+          remaining--;
+          if (remaining === 0) {
+            settled = true;
+            resolve({ winner: null, results });
+          }
+        });
+    }
+  });
+}
+
+async function callGeminiModelOnce(model, mTag, key, keyIdx, parts, useSearch, wantJsonMode, callTimeoutMs, extSignal) {
+  let thinkMode = Object.prototype.hasOwnProperty.call(modelThinkCache, model)
+    ? modelThinkCache[model]
+    : 0;
+  let useJsonMime = Boolean(wantJsonMode && !useSearch);
+  const errs = [];
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (extSignal && extSignal.aborted) {
+      return { ok: false, status: 0, err: `${mTag}${keyIdx}:ab` };
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort('timeout'), Math.max(1200, callTimeoutMs));
+    const onExtAbort = () => ctrl.abort('cancel');
+    if (extSignal) extSignal.addEventListener('abort', onExtAbort, { once: true });
+
+    try {
+      const genCfg = { maxOutputTokens: 600, temperature: 0.15 };
+      if (useJsonMime) genCfg.responseMimeType = 'application/json';
+      if (thinkMode === 0) genCfg.thinkingConfig = { thinkingBudget: 0 };
+      else if (thinkMode === 1) genCfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+
+      const bodyObj = { contents: [{ parts }], generationConfig: genCfg };
+      if (useSearch) bodyObj.tools = [{ google_search: {} }];
+
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyObj),
+          signal: ctrl.signal
+        }
+      );
+
+      clearTimeout(timer);
+      if (extSignal) extSignal.removeEventListener('abort', onExtAbort);
+
+      if (resp.status === 429) {
+        return { ok: false, status: 429, err: `${mTag}${keyIdx}:429` };
+      }
+      if (resp.status === 400) {
+        let errTxt = '';
+        try { errTxt = (await resp.text()).toLowerCase(); } catch (_) {}
+        if (useJsonMime && (errTxt.includes('mime') || errTxt.includes('json') || errTxt.includes('tool'))) {
+          useJsonMime = false;
+          continue;
+        }
+        if (thinkMode < 3) {
+          thinkMode = thinkMode === 0 ? 1 : 3;
+          modelThinkCache[model] = thinkMode;
+          continue;
+        }
+        return { ok: false, status: 400, err: `${mTag}${keyIdx}:${useSearch ? '400g' : '400'}` };
+      }
+      if (!resp.ok) {
+        return { ok: false, status: resp.status, err: `${mTag}${keyIdx}:${resp.status}` };
+      }
+
+      modelThinkCache[model] = thinkMode;
+      const data = await resp.json();
+      const cand = data?.candidates?.[0];
+      const text = (cand?.content?.parts || [])
+        .filter((p) => !p.thought)
+        .map((p) => p.text || '')
+        .join('\n')
+        .trim();
+
+      const usedWeb = Boolean(
+        cand?.groundingMetadata?.webSearchQueries?.length ||
+        cand?.groundingMetadata?.groundingChunks?.length
+      );
+
+      if (text) {
+        return {
+          ok: true,
+          rawText: text,
+          gemIdx: keyIdx,
+          searchSource: usedWeb ? 'google' : 'none',
+          tag: mTag
+        };
+      }
+      errs.push(`${mTag}${keyIdx}:empty`);
+      break;
+    } catch (e) {
+      clearTimeout(timer);
+      if (extSignal) extSignal.removeEventListener('abort', onExtAbort);
+      const isTimeout = ctrl.signal.reason === 'timeout' || (e && (e.name === 'TimeoutError' || e.name === 'AbortError'));
+      return { ok: false, status: 0, err: `${mTag}${keyIdx}:${isTimeout ? 'to' : 'net'}` };
+    }
+  }
+  return { ok: false, status: 0, err: errs.join(',') || `${mTag}${keyIdx}:fail` };
+}
+
 async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, trySearchFirst, deadlineMs, wantJsonMode) {
   const gem429 = [];
-  const models = [
-    { name: 'gemini-flash-latest', tag: 'fl', cap: PRIMARY_CALL_CAP_MS },
-    { name: 'gemini-flash-lite-latest', tag: 'fll', cap: FALLBACK_CALL_CAP_MS }
-  ];
   const toolModes = trySearchFirst ? [true, false] : [false];
   const errParts = [];
 
+  const parts = wavBuffer
+    ? [
+        { inline_data: { mime_type: 'audio/wav', data: wavBuffer.toString('base64') } },
+        { text: sysPrompt }
+      ]
+    : [{ text: `${sysPrompt}\n\nUser says: ${userText}` }];
+
   for (let i = 0; i < geminiKeys.length; i++) {
-    if (Date.now() >= deadlineMs - 1000) break;
+    if (Date.now() >= deadlineMs - 1200) break;
     let hitPlain429 = 0;
 
-    for (let mIdx = 0; mIdx < models.length; mIdx++) {
-      const { name: model, tag: mTag, cap: baseModelCap } = models[mIdx];
-      const remBeforeModel = deadlineMs - Date.now();
-      if (remBeforeModel < 1200) break;
+    for (const useSearch of toolModes) {
+      const left = deadlineMs - Date.now();
+      if (left < 1500) break;
 
-      const parts = wavBuffer
-        ? [
-            { inline_data: { mime_type: 'audio/wav', data: wavBuffer.toString('base64') } },
-            { text: sysPrompt }
-          ]
-        : [{ text: `${sysPrompt}\n\nUser says: ${userText}` }];
+      const fllCap = Math.min(useSearch ? 4500 : FLL_CALL_CAP_MS, left);
+      const groupCtrl = new AbortController();
+      const fllPromise = callGeminiModelOnce(
+        'gemini-flash-lite-latest', 'fll', geminiKeys[i], i, parts, useSearch, wantJsonMode, fllCap, groupCtrl.signal
+      );
 
-      let thinkMode = Object.prototype.hasOwnProperty.call(modelThinkCache, model)
-        ? modelThinkCache[model]
-        : 0;
+      let hedgeTimer = null;
+      const early = await Promise.race([
+        fllPromise.then((res) => ({ kind: 'fll', res })),
+        new Promise((resolve) => {
+          hedgeTimer = setTimeout(() => resolve({ kind: 'hedge' }), HEDGE_DELAY_MS);
+        })
+      ]);
+      clearTimeout(hedgeTimer);
 
-      for (const useSearch of toolModes) {
-        let useJsonMime = Boolean(wantJsonMode && !useSearch);
+      if (early.kind === 'fll' && early.res && early.res.ok) {
+        return {
+          rawText: early.res.rawText,
+          gemIdx: i,
+          gem429,
+          searchSource: early.res.searchSource,
+          lastErr: early.res.tag
+        };
+      }
 
-        for (let attempt = 0; attempt < 4; attempt++) {
-          const left = deadlineMs - Date.now();
-          if (left < 1000) break;
+      let had503 = false;
 
-          const callTimeout = Math.min(useSearch ? 4500 : baseModelCap, left);
+      if (early.kind === 'hedge') {
+        const left2 = deadlineMs - Date.now();
+        const flCap = Math.min(useSearch ? 4500 : FL_CALL_CAP_MS, left2);
+        const flPromise = left2 >= 1800
+          ? callGeminiModelOnce('gemini-flash-latest', 'fl', geminiKeys[i], i, parts, useSearch, wantJsonMode, flCap, groupCtrl.signal)
+          : Promise.resolve({ ok: false, status: 0, err: `fl${i}:skip` });
 
-          try {
-            const genCfg = { maxOutputTokens: 700, temperature: 0.15 };
-            if (useJsonMime) genCfg.responseMimeType = 'application/json';
-            if (thinkMode === 0) genCfg.thinkingConfig = { thinkingBudget: 0 };
-            else if (thinkMode === 1) genCfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+        const raced = await raceFirstSuccess([fllPromise, flPromise]);
+        groupCtrl.abort();
 
-            const bodyObj = { contents: [{ parts }], generationConfig: genCfg };
-            if (useSearch) bodyObj.tools = [{ google_search: {} }];
+        if (raced.winner) {
+          return {
+            rawText: raced.winner.rawText,
+            gemIdx: i,
+            gem429,
+            searchSource: raced.winner.searchSource,
+            lastErr: raced.winner.tag
+          };
+        }
+        for (const rr of raced.results) {
+          if (rr && rr.err) errParts.push(rr.err);
+          if (rr && rr.status === 429 && !useSearch) hitPlain429++;
+          if (rr && rr.status === 503) had503 = true;
+        }
+      } else {
+        const er = early.res || { ok: false, status: 0, err: `fll${i}:fail` };
+        if (er.err) errParts.push(er.err);
+        if (er.status === 429 && !useSearch) hitPlain429++;
+        if (er.status === 503) had503 = true;
 
-            const resp = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKeys[i]}`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(bodyObj),
-                signal: AbortSignal.timeout(Math.max(1000, callTimeout))
-              }
+        const left2 = deadlineMs - Date.now();
+        if (left2 >= 1800) {
+          const retryCtrl = new AbortController();
+          const flCap = Math.min(useSearch ? 4500 : FL_CALL_CAP_MS, left2);
+          const tasks = [
+            callGeminiModelOnce('gemini-flash-latest', 'fl', geminiKeys[i], i, parts, useSearch, wantJsonMode, flCap, retryCtrl.signal)
+          ];
+          if (er.status === 503 && left2 >= 3000) {
+            tasks.push(
+              new Promise((r) => setTimeout(r, 400)).then(() =>
+                callGeminiModelOnce(
+                  'gemini-flash-lite-latest', 'fll', geminiKeys[i], i, parts, useSearch, wantJsonMode,
+                  Math.min(6000, Math.max(1500, deadlineMs - Date.now())), retryCtrl.signal
+                )
+              )
             );
+          }
 
-            if (resp.status === 429) {
-              errParts.push(`${mTag}${i}:429`);
-              if (useSearch) break;
-              hitPlain429++;
-              break;
-            }
-            if (resp.status === 400) {
-              let errTxt = '';
-              try { errTxt = (await resp.text()).toLowerCase(); } catch (_) {}
-              if (useJsonMime && (errTxt.includes('mime') || errTxt.includes('json') || errTxt.includes('tool'))) {
-                useJsonMime = false;
-                continue;
-              }
-              if (thinkMode < 3) {
-                thinkMode = thinkMode === 0 ? 1 : 3;
-                modelThinkCache[model] = thinkMode;
-                continue;
-              }
-              errParts.push(`${mTag}${i}:${useSearch ? '400g' : '400'}`);
-              break;
-            }
-            if (!resp.ok) {
-              errParts.push(`${mTag}${i}:${resp.status}`);
-              break;
-            }
+          const raced = await raceFirstSuccess(tasks);
+          retryCtrl.abort();
 
-            modelThinkCache[model] = thinkMode;
-            const data = await resp.json();
-            const cand = data?.candidates?.[0];
-            const text = (cand?.content?.parts || [])
-              .filter((p) => !p.thought)
-              .map((p) => p.text || '')
-              .join('\n')
-              .trim();
-
-            const usedWeb = Boolean(
-              cand?.groundingMetadata?.webSearchQueries?.length ||
-              cand?.groundingMetadata?.groundingChunks?.length
-            );
-
-            if (text) {
-              return {
-                rawText: text,
-                gemIdx: i,
-                gem429,
-                searchSource: usedWeb ? 'google' : 'none',
-                lastErr: mTag
-              };
-            }
-            errParts.push(`${mTag}${i}:empty`);
-            break;
-          } catch (e) {
-            const isTo = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
-            errParts.push(`${mTag}${i}:${isTo ? 'to' : 'net'}`);
-            break;
+          if (raced.winner) {
+            return {
+              rawText: raced.winner.rawText,
+              gemIdx: i,
+              gem429,
+              searchSource: raced.winner.searchSource,
+              lastErr: raced.winner.tag
+            };
+          }
+          for (const rr of raced.results) {
+            if (rr && rr.err) errParts.push(rr.err);
+            if (rr && rr.status === 429 && !useSearch) hitPlain429++;
+            if (rr && rr.status === 503) had503 = true;
           }
         }
-        if (hitPlain429 > 0 && !useSearch) break;
+      }
+
+      if (had503 && !useSearch && deadlineMs - Date.now() >= 3200) {
+        await new Promise((r) => setTimeout(r, 350));
+        const r3 = await callGeminiModelOnce(
+          'gemini-flash-lite-latest', 'fll', geminiKeys[i], i, parts, false, wantJsonMode,
+          Math.min(5500, deadlineMs - Date.now()), null
+        );
+        if (r3.ok) {
+          return {
+            rawText: r3.rawText,
+            gemIdx: i,
+            gem429,
+            searchSource: r3.searchSource,
+            lastErr: r3.tag
+          };
+        }
+        if (r3.err) errParts.push(r3.err);
       }
     }
 
-    if (hitPlain429 >= models.length) gem429.push(i);
+    if (hitPlain429 >= 2) gem429.push(i);
   }
   return { rawText: '', gemIdx: -1, gem429, searchSource: 'none', lastErr: errParts.join(',') || 'none' };
 }
@@ -1420,8 +1555,8 @@ async function handler(req, res) {
     return res.status(200).send(
       JSON.stringify({
         ok: true,
-        status: 'IMBOT Online (Pure Gemini)',
-        version: '4.1.1',
+        status: 'IMBOT Online (Pure Gemini Hedged)',
+        version: '4.1.2',
         dhaka_time: timeInfo.full
       })
     );
