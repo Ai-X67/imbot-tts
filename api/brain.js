@@ -1,8 +1,8 @@
-// IMBOT Cloud Engine v4.1 — Pure Gemini (Zero Groq) + Fast No-Think Audio + DSP Filter + Clock/Weather Fix
+// IMBOT Cloud Engine v4.1.1 — Pure Gemini (Zero Groq, Working Models Only) + DSP Filter + Clock/Weather Fix
 
-const TOTAL_DEADLINE_MS   = 13500;
-const PRIMARY_CALL_CAP_MS = 8500;
-const FALLBACK_CALL_CAP_MS = 5500;
+const TOTAL_DEADLINE_MS    = 16000;
+const PRIMARY_CALL_CAP_MS  = 8500;
+const FALLBACK_CALL_CAP_MS = 6500;
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -1217,9 +1217,8 @@ function fastInstantSearchQuery(userText, timeInfo) {
 async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, trySearchFirst, deadlineMs, wantJsonMode) {
   const gem429 = [];
   const models = [
-    { name: 'gemini-2.5-flash', tag: '25f', cap: PRIMARY_CALL_CAP_MS },
-    { name: 'gemini-2.5-flash-lite', tag: '25l', cap: FALLBACK_CALL_CAP_MS },
-    { name: 'gemini-flash-latest', tag: 'fl', cap: FALLBACK_CALL_CAP_MS }
+    { name: 'gemini-flash-latest', tag: 'fl', cap: PRIMARY_CALL_CAP_MS },
+    { name: 'gemini-flash-lite-latest', tag: 'fll', cap: FALLBACK_CALL_CAP_MS }
   ];
   const toolModes = trySearchFirst ? [true, false] : [false];
   const errParts = [];
@@ -1422,7 +1421,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online (Pure Gemini)',
-        version: '4.1.0',
+        version: '4.1.1',
         dhaka_time: timeInfo.full
       })
     );
@@ -1501,7 +1500,6 @@ async function handler(req, res) {
       }
     }
 
-    // লাইভ তথ্য লাগলে তবেই ওয়েব সার্চ রিফ্রেশ (সম্পূর্ণ Gemini + Tavily/RSS দিয়ে)
     if (
       finalReply &&
       !finalReply.includes('[ACT:') &&
