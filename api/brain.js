@@ -1,4 +1,11 @@
-// IMBOT Cloud Engine v3.8.1 — Complete Verified File: Fast Flash-Lite Primary + Strict JSON Intent Engine + Clean Fallback
+// IMBOT Cloud Engine v4.0 — Audio DSP Filter + Silence Trim + Smart Bangla Intent Refinement + Deterministic 12h Time Sync
+
+// ====== টাইমিং বাজেট (Vercel ১০s লিমিটেও নিরাপদ; বড় প্ল্যান হলে 13500 / 9000 করা যাবে) ======
+const TOTAL_DEADLINE_MS   = 9500;
+const GEMINI_BUDGET_MS    = 6300;
+const FLASH_LITE_CAP_MS   = 3300;
+const FLASH_CAP_MS        = 4800;
+// =========================================================================================
 
 const parseKeys = (headerVal) =>
   String(headerVal || '')
@@ -23,7 +30,6 @@ const IMA_STEP_TABLE = [
   15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
 ];
 
-// বাংলা দাঁড়ি (। U+0964, ॥ U+0965) বাদ দিয়ে শুধু হিন্দি/দেবনগরী অক্ষর শনাক্তকরণ
 const HINDI_CHAR_RE = /[\u0900-\u0963\u0966-\u097F]/g;
 const HAS_BANGLA_RE = /[\u0980-\u09FF]/;
 const VALID_EMOTIONS = new Set([
@@ -31,7 +37,6 @@ const VALID_EMOTIONS = new Set([
   'CONFUSED', 'ANGRY', 'SAD', 'COOL', 'HOT', 'SHIVER', 'DIZZY'
 ]);
 
-// মডেল অনুযায়ী ফাস্ট থিংকিং কনফিগ ক্যাশ (0=thinkingBudget:0, 1=thinkingLevel:MINIMAL, 3=none)
 const modelThinkCache = {};
 
 function normBn(s) {
@@ -161,9 +166,9 @@ function muLawToLinear(uVal) {
 }
 
 function decodeImaAdpcmSamples(rawBuf) {
-  const sampleRate = rawBuf.readUInt32LE(4) || 12000;
-  const declaredSamples = rawBuf.readUInt32LE(8);
-  const payloadLen = rawBuf.length - 12;
+  const sampleRate = rawBuf.length >= 8 ? (rawBuf.readUInt32LE(4) || 16000) : 16000;
+  const declaredSamples = rawBuf.length >= 12 ? rawBuf.readUInt32LE(8) : 0;
+  const payloadLen = Math.max(0, rawBuf.length - 12);
   const maxPossible = payloadLen * 2;
   const totalSamples = Math.min(declaredSamples || maxPossible, maxPossible);
   const samples = new Int16Array(totalSamples);
@@ -197,76 +202,170 @@ function decodeImaAdpcmSamples(rawBuf) {
   return { samples, sampleRate };
 }
 
-function normalizeToCleanPcmWav(rawBuf) {
-  if (!rawBuf || rawBuf.length < 16) return rawBuf;
-
-  let samples = null;
-  let sampleRate = 12000;
+function extractSamplesAndRate(rawBuf) {
+  if (!rawBuf || rawBuf.length < 16) return null;
   const magic = rawBuf.toString('ascii', 0, 4);
 
   if (magic === 'IMAD') {
-    const dec = decodeImaAdpcmSamples(rawBuf);
-    samples = dec.samples;
-    sampleRate = dec.sampleRate;
-  } else if (magic === 'RIFF' && rawBuf.length >= 48) {
-    const audioFormat = rawBuf.readUInt16LE(20);
-    sampleRate = rawBuf.readUInt32LE(24) || 16000;
-    const dataOffset = 44;
-    const payloadLen = rawBuf.length - dataOffset;
-    if (payloadLen <= 0) return rawBuf;
-
-    if (audioFormat === 7) {
-      samples = new Int16Array(payloadLen);
-      for (let i = 0; i < payloadLen; i++) {
-        samples[i] = muLawToLinear(rawBuf[dataOffset + i]);
-      }
-    } else if (audioFormat === 1) {
-      const cnt = Math.floor(payloadLen / 2);
-      samples = new Int16Array(cnt);
-      for (let i = 0; i < cnt; i++) {
-        samples[i] = rawBuf.readInt16LE(dataOffset + i * 2);
-      }
-    } else {
-      return rawBuf;
-    }
-  } else {
-    return rawBuf;
+    return decodeImaAdpcmSamples(rawBuf);
   }
 
-  if (!samples || samples.length < 100) return rawBuf;
+  if (magic === 'RIFF' && rawBuf.length >= 44 && rawBuf.toString('ascii', 8, 12) === 'WAVE') {
+    let pos = 12;
+    let audioFormat = 1;
+    let channels = 1;
+    let sampleRate = 16000;
+    let bitsPerSample = 16;
+    let dataOffset = -1;
+    let dataSize = 0;
 
-  let mean = 0;
-  for (let i = 0; i < samples.length; i++) mean += samples[i];
-  mean /= samples.length;
+    while (pos + 8 <= rawBuf.length) {
+      const id = rawBuf.toString('ascii', pos, pos + 4);
+      const sz = rawBuf.readUInt32LE(pos + 4);
+      const next = pos + 8 + sz + (sz & 1);
+      if (id === 'fmt ' && pos + 24 <= rawBuf.length && sz >= 16) {
+        audioFormat = rawBuf.readUInt16LE(pos + 8);
+        channels = Math.max(1, rawBuf.readUInt16LE(pos + 10));
+        sampleRate = rawBuf.readUInt32LE(pos + 12) || 16000;
+        bitsPerSample = rawBuf.readUInt16LE(pos + 22) || 16;
+      } else if (id === 'data') {
+        dataOffset = pos + 8;
+        dataSize = Math.min(sz, rawBuf.length - dataOffset);
+        break;
+      }
+      if (next <= pos) break;
+      pos = next;
+    }
 
-  const skip = Math.min(samples.length, Math.floor(sampleRate * 0.04));
-  let sumSq = 0;
+    if (dataOffset < 0 || dataSize <= 0) return null;
+
+    if (audioFormat === 7) {
+      const totalFrames = Math.floor(dataSize / channels);
+      const samples = new Int16Array(totalFrames);
+      for (let i = 0; i < totalFrames; i++) {
+        let sum = 0;
+        for (let c = 0; c < channels; c++) sum += muLawToLinear(rawBuf[dataOffset + i * channels + c]);
+        samples[i] = Math.round(sum / channels);
+      }
+      return { samples, sampleRate };
+    }
+
+    if (audioFormat === 1 && bitsPerSample === 16) {
+      const bytesPerFrame = 2 * channels;
+      const totalFrames = Math.floor(dataSize / bytesPerFrame);
+      const samples = new Int16Array(totalFrames);
+      for (let i = 0; i < totalFrames; i++) {
+        let sum = 0;
+        for (let c = 0; c < channels; c++) {
+          sum += rawBuf.readInt16LE(dataOffset + i * bytesPerFrame + c * 2);
+        }
+        samples[i] = Math.round(sum / channels);
+      }
+      return { samples, sampleRate };
+    }
+  }
+
+  return null;
+}
+
+// সার্ভার-সাইড DSP: DC রিমুভ + 100Hz হাই-পাস ফিল্টার + সেফ সাইলেন্স ট্রিম + জেন্টল RMS লেভেলিং (নো AGC পাম্পিং)
+function preprocessAudioToCleanWav(rawBuf) {
+  const dec = extractSamplesAndRate(rawBuf);
+  if (!dec || !dec.samples || dec.samples.length < 200) {
+    return { wav: rawBuf, info: 'pass' };
+  }
+
+  const { samples, sampleRate } = dec;
+  const origSec = samples.length / sampleRate;
+
+  // ১. DC অফসেট ও 100Hz হাই-পাস ফিল্টার (রুমের গুমগুম শব্দ ও স্টার্টআপ DC ড্রিফ্ট কমানোর জন্য)
+  const hpfAlpha = 1.0 / (1.0 + (2.0 * Math.PI * 100.0) / sampleRate);
+  const filtered = new Float32Array(samples.length);
+  let prevX = samples[0];
+  let prevY = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const x = samples[i];
+    const y = hpfAlpha * (prevY + x - prevX);
+    prevX = x;
+    prevY = y;
+    filtered[i] = y;
+  }
+
+  // ২. ২০তম পার্সেন্টাইল ফ্রেম RMS ধরে আসল নয়েজ ফ্লোর নির্ণয় ও শুরুর/শেষের বাড়তি নীরবতা ট্রিম
+  const frameLen = Math.max(80, Math.floor(sampleRate * 0.01)); // ১০ms ফ্রেম
+  const numFrames = Math.floor(filtered.length / frameLen);
+  let startIdx = 0;
+  let endIdx = filtered.length;
+  let activeThreshold = 320;
+  let frameRmsArr = null;
+
+  if (numFrames >= 25) {
+    frameRmsArr = new Float32Array(numFrames);
+    for (let f = 0; f < numFrames; f++) {
+      let sq = 0;
+      const base = f * frameLen;
+      for (let j = 0; j < frameLen; j++) {
+        const v = filtered[base + j];
+        sq += v * v;
+      }
+      frameRmsArr[f] = Math.sqrt(sq / frameLen);
+    }
+
+    const sorted = Array.from(frameRmsArr).sort((a, b) => a - b);
+    const noiseRms = sorted[Math.floor(sorted.length * 0.2)] || 120;
+    activeThreshold = Math.max(noiseRms * 2.5, 320);
+
+    let firstActive = -1;
+    let lastActive = -1;
+    for (let f = 0; f < numFrames; f++) {
+      if (frameRmsArr[f] >= activeThreshold) {
+        if (firstActive === -1) firstActive = f;
+        lastActive = f;
+      }
+    }
+
+    if (firstActive !== -1 && lastActive > firstActive) {
+      const prePadFrames = 22;  // ২২০ms সেফ মার্জিন
+      const postPadFrames = 25; // ২৫০ms সেফ মার্জিন
+      const sFrame = Math.max(0, firstActive - prePadFrames);
+      const eFrame = Math.min(numFrames, lastActive + postPadFrames + 1);
+      const candLen = (eFrame - sFrame) * frameLen;
+      if (candLen >= Math.floor(sampleRate * 0.55)) {
+        startIdx = sFrame * frameLen;
+        endIdx = eFrame * frameLen;
+      }
+    }
+  }
+
+  const outLen = endIdx - startIdx;
+  const trimSec = outLen / sampleRate;
+
+  // ৩. জেন্টল RMS লেভেলিং (পিক-সেফ সিলিং ২৬০০০, সর্বোচ্চ ৩.৫x — কোনো হার্ড ক্লিপিং বা tanh নয়)
+  let peak = 0;
+  let activeSq = 0;
   let activeCnt = 0;
-  for (let i = skip; i < samples.length; i++) {
-    const v = samples[i] - mean;
-    if (Math.abs(v) > 220) {
-      sumSq += v * v;
+  let allSq = 0;
+  for (let i = startIdx; i < endIdx; i++) {
+    const v = filtered[i];
+    const av = Math.abs(v);
+    if (av > peak) peak = av;
+    allSq += v * v;
+    if (av > activeThreshold * 0.8) {
+      activeSq += v * v;
       activeCnt++;
     }
   }
 
-  let gain = 1.0;
-  if (activeCnt > 160) {
-    const rms = Math.sqrt(sumSq / activeCnt);
-    if (rms > 150) {
-      gain = 4600 / rms;
-      if (gain > 2.8) gain = 2.8;
-      if (gain < 0.75) gain = 0.75;
-    }
-  }
+  const activeRms = activeCnt > 200
+    ? Math.sqrt(activeSq / activeCnt)
+    : Math.sqrt(allSq / Math.max(1, outLen));
 
-  for (let i = 0; i < samples.length; i++) {
-    const scaled = ((samples[i] - mean) * gain) / 30000;
-    const soft = Math.tanh(scaled) * 30000;
-    samples[i] = Math.max(-32767, Math.min(32767, Math.round(soft)));
-  }
+  let gain = activeRms > 80 ? 5200 / activeRms : 1.0;
+  if (peak > 1 && gain * peak > 26000) gain = 26000 / peak;
+  if (gain > 3.5) gain = 3.5;
+  if (gain < 0.7) gain = 0.7;
 
-  const pcmBytes = samples.length * 2;
+  const pcmBytes = outLen * 2;
   const out = Buffer.alloc(44 + pcmBytes);
   out.write('RIFF', 0, 'ascii');
   out.writeUInt32LE(36 + pcmBytes, 4);
@@ -281,10 +380,18 @@ function normalizeToCleanPcmWav(rawBuf) {
   out.writeUInt16LE(16, 34);
   out.write('data', 36, 'ascii');
   out.writeUInt32LE(pcmBytes, 40);
-  for (let i = 0; i < samples.length; i++) {
-    out.writeInt16LE(samples[i], 44 + i * 2);
+
+  for (let i = 0; i < outLen; i++) {
+    let s = Math.round(filtered[startIdx + i] * gain);
+    if (s > 32767) s = 32767;
+    else if (s < -32768) s = -32768;
+    out.writeInt16LE(s, 44 + i * 2);
   }
-  return out;
+
+  return {
+    wav: out,
+    info: `${Math.round(sampleRate / 1000)}kHz ${origSec.toFixed(1)}s->${trimSec.toFixed(1)}s g=${gain.toFixed(2)}x`
+  };
 }
 
 function buildSystemPrompt(timeInfo, status, searchContext, historyText, rollingMem, isNativeAudio, supportsDualRem, jsonMode) {
@@ -296,31 +403,32 @@ function buildSystemPrompt(timeInfo, status, searchContext, historyText, rolling
   if (historyText) ctxLines.push(`Recent:\n${historyText}`);
   if (searchContext) ctxLines.push(`LIVE WEB RESULTS (${timeInfo.dateStr} — TRUST THESE):\n${searchContext}`);
 
-  const coreRules = `You are IMBOT (ইমবট), a warm, smart Bangla desktop AI robot for Bangladesh.
+  const coreRules = `You are IMBOT (ইমবট), a warm, intelligent personal Bangla desktop AI assistant for Bangladesh.
 RULES:
-1) BANGLA SCRIPT LOCK: User speaks Bangladeshi Bangla (+ English words like reminder, alarm, timer, Flip Clock, PM, AM, OLED). NEVER output Hindi/Devanagari script! Always use Bengali script (বাংলা অক্ষর).
-2) Identity: Name is "ইমবট". Mention creator ("আমাকে আল ইমরান বানিয়েছেন।") ONLY if explicitly asked who made you.
-3) Tone: Friendly conversational Bangladeshi Bangla ("তুমি/বলো", NEVER "আপনি/বাডি/বন্ধু"). Polish rough speech smoothly into natural spoken Bangla. Plain text only (no *, #, markdown).
-4) ${isNativeAudio ? 'Listen carefully to the ENTIRE audio (numbers, minutes, task) before answering.' : 'Fix minor STT typos intelligently based on Bangladeshi Bangla context.'}
-5) Time Logic:
-   - Clock time (e.g. "সন্ধ্যা ৭টা ২৯ মিনিটে", "রাত ৮টায়"): set exact 24h HH:MM. If period/AM/PM omitted, pick next upcoming occurrence after ${timeInfo.time24}. Speak 12h Bangla ("সন্ধ্যা ৭টা ২৯ মিনিটে"), NEVER 24h ("১৯টা") and NEVER "X মিনিট পরে".
-   - Relative time ONLY if user says "পরে/পর/after/in X min": add to ${timeInfo.time24}.
+1) BANGLA SCRIPT LOCK: Write Bangla ONLY in standard Bengali script (বাংলা অক্ষর) plus natural English words (reminder, alarm, timer, Flip Clock, PM, AM, OLED). NEVER output Hindi/Devanagari script!
+2) Identity: Name is "ইমবট". Mention creator ("আমাকে আল ইমরান বানিয়েছেন।") ONLY if explicitly asked who built/made you.
+3) Tone: Natural, polished Bangladeshi Bangla ("তুমি/বলো", NEVER "আপনি/বাডি/বন্ধু"). Plain spoken text only (no *, #, markdown, or parenthetical 24h times like (21:58)).
+4) ${isNativeAudio ? 'Listen carefully to the FULL audio from start to finish, paying special attention to Bengali clock numbers and the intended task.' : 'The user input came from STT and may contain mild phonetic mistakes. Use full-sentence context to infer the TRUE intended Bangladeshi Bangla meaning before acting — never blindly parrot obvious STT gibberish.'}
+5) Time Rules:
+   - Exact clock time (e.g. "রাত ৮টা ১৯ মিনিটে", "সন্ধ্যা সাড়ে ৭টায়"): set exact 24h HH:MM. If period/AM/PM is omitted, pick the next upcoming occurrence after ${timeInfo.time24}. Always speak 12-hour Bangla time in reply (NEVER 24h numbers like ১৯টা or ২১:৫৮).
+   - Relative time ONLY when user specifies a duration after now (e.g. "১০ মিনিট পরে", "১ ঘণ্টা পর"): add to ${timeInfo.time24}. If user only says vague "একটু পরে" without any number, set intent="CHAT", emotion="CONFUSED", and politely ask how many minutes/what exact time they want.
    - সকাল/ভোর=AM, দুপুর=12-16, বিকাল/সন্ধ্যা=PM, রাত ১-৪=01-04, রাত ৭-১১=19-23, রাত ১২টা=00:00.
-6) Smart Reminders (with OR without saying "লিখবা"):
-   - Distill the task cleanly (never include "লিখবা/টেক্সটে/আমার/রিমাইন্ডার").
-   - "oled": concise Title Case Banglish/English max 24 ASCII chars (e.g. "Porashona", "Baire Jaowa", "Oshudh Khaowa", "Ammuke Call").
-   - "bn_voice": clean Bangla noun/gerund max 20 Bangla chars (no "আছে/লাগবে/হবে") so it fits naturally inside "তোমার রিমাইন্ডার। <bn_voice> এর সময় হয়েছে।" (e.g. "পড়াশোনা", "বাইরে যাওয়া", "ওষুধ খাওয়া", "আম্মুকে কল করা").
+6) Smart Assistant Reminders (works even if user speaks casually WITHOUT saying "লিখবা"):
+   - Distill the core task from natural speech ("আমার একটু পরে রান্না করা লাগবে", "রাত ৮টায় আমার একটা কাজ আছে", "বাইরে যাব", "পড়া আছে"). NEVER include command/filler words ("লিখবা/টেক্সটে/আমার/রিমাইন্ডার/সেট করো/মনে করিয়ে দিও").
+   - "oled": neat Title Case Banglish/English (max 24 ASCII chars, e.g. "Ranna", "Jaruri Kaj", "Porashona", "Baire Jaowa", "Oshudh Khaowa", "Ammuke Call").
+   - "bn_voice": polished Bangla noun/gerund phrase (max 22 Bangla chars, NO trailing "আছে/লাগবে/হবে/করবো") designed to sound natural inside "তোমার রিমাইন্ডার। <bn_voice> এর সময় হয়েছে।" (e.g. "রান্না করা", "জরুরি কাজ", "পড়াশোনা", "বাইরে যাওয়া", "ওষুধ খাওয়া").
+   - In "reply", always confirm warmly WITH the exact 12-hour Bangla time and polished task name (e.g. "ঠিক আছে, রাত ৮টা ১৯ মিনিটে বাইরে যাওয়ার রিমাইন্ডার সেট করে দিয়েছি।").
 7) Length: 1-2 crisp Bangla sentences normally; 4-7 complete sentences for stories/poems/riddles/detailed explanations.
 ${ctxLines.join('\n')}`;
 
   if (jsonMode) {
     return `${coreRules}
 
-INTENTS (use "CHAT" unless user clearly requests a device action):
-- "CHAT": normal chat/Q&A (set "emotion": HAPPY|LAUGH|LOVE|SHY|WINK|AMAZED|SHOCKED|CONFUSED|ANGRY|SAD|COOL|HOT|SHIVER|DIZZY)
-- "REM": set reminder (set "date":"YYYY-MM-DD" or "DAILY", "time":"HH:MM" 24h, "repeat":"ONCE"|"DAILY", "oled", "bn_voice")
+INTENTS (default "CHAT" unless user clearly requests a device action):
+- "CHAT": chat/Q&A ("emotion": HAPPY|LAUGH|LOVE|SHY|WINK|AMAZED|SHOCKED|CONFUSED|ANGRY|SAD|COOL|HOT|SHIVER|DIZZY)
+- "REM": set reminder ("date":"YYYY-MM-DD" or "DAILY", "time":"HH:MM" 24h, "repeat":"ONCE"|"DAILY", "oled", "bn_voice")
 - "REM_OFF": clear all reminders
-- "ALARM": set alarm (set "date", "time":"HH:MM", "repeat":"ONCE"|"DAILY")
+- "ALARM": set alarm ("date", "time":"HH:MM", "repeat":"ONCE"|"DAILY")
 - "ALARM_OFF": cancel all alarms | "ALARM_DEL": delete one alarm ("time":"HH:MM")
 - "TIMER": countdown in SECONDS ("val":"60") | "TIMER_OFF"
 - "FOCUS": focus mode in MINUTES ONLY ("val":"25") | "FOCUS_OFF"
@@ -331,7 +439,7 @@ INTENTS (use "CHAT" unless user clearly requests a device action):
 - "TEXT": scroll OLED banner ("val": clean ASCII Banglish max 90 chars)
 
 OUTPUT ONLY ONE VALID JSON OBJECT (no markdown, no extra text):
-{"heard":"<exact Bangla transcription>","mem":"<short English memory max 16 words>","intent":"CHAT","date":"","time":"","repeat":"ONCE","oled":"","bn_voice":"","val":"","emotion":"HAPPY","reply":"<natural polished Bangla spoken response without any [TAG]>"}`;
+{"heard":"<refined Bangla transcript>","mem":"<short English memory max 16 words>","intent":"CHAT","date":"","time":"","repeat":"ONCE","oled":"","bn_voice":"","val":"","emotion":"HAPPY","reply":"<natural polished Bangla spoken response without any [TAG]>"}`;
   }
 
   const remTag = supportsDualRem
@@ -565,7 +673,6 @@ function cleanOledReminderText(raw) {
 
   t = t.replace(/\s+(?:reminder|set\s*koro|set\s*korba)$/i, '').trim();
   const base = t;
-  t = t.replace(/^(?:amar\s+)?pora\s+ache$/i, 'Porashona');
   t = t.replace(/\s+(?:lagbe|hobe|ache|korbo|jabo|jabe|khabo)$/i, '').trim() || base;
   t = t.replace(/^amar\s+/i, '').trim() || base;
 
@@ -574,6 +681,7 @@ function cleanOledReminderText(raw) {
   return t.slice(0, 26).trim();
 }
 
+// সাধারণ বাংলা ব্যাকরণগত রূপান্তর (যাতে "তোমার রিমাইন্ডার। <কাজ> এর সময় হয়েছে।" শ্রুতিমধুর শোনায়)
 function cleanBnReminderText(raw) {
   let t = normBn(raw)
     .replace(/[\[\]|"“”।!?\uFFFD]/g, '')
@@ -589,12 +697,7 @@ function cleanBnReminderText(raw) {
     t = next;
   }
 
-  t = t
-    .replace(/বাইই/g, 'বাইরে')
-    .replace(new RegExp(normBn('যাওআ|জাওয়া|জাওআ'), 'g'), normBn('যাওয়া'))
-    .replace(/খাওআ/g, normBn('খাওয়া'))
-    .replace(/\s+রিমাইন্ডার$/g, '')
-    .trim();
+  t = t.replace(/\s+রিমাইন্ডার$/g, '').trim();
 
   const base = t;
   if (new RegExp(normBn('^(?:আমার\\s+)?পড়া(?:\\s+আছে|\\s+লাগবে)?$')).test(t)) {
@@ -882,26 +985,48 @@ function fixTimerDurationGuard(reply, heardText) {
   return reply;
 }
 
+// ব্র্যাকেটের (২১:৫৮), ভাঙা "পঞ্চাশ আট মিনিটে" ও মিসিং-টাইম রিপ্লাই ঠিক করা
 function syncSpokenTimeWithTag(reply, tagH, tagM, sched, timeInfo) {
   const mTag = String(reply || '').match(/^(\[ACT:(?:REM|ALARM):[^\]]+\])\s*([\s\S]*)$/);
   if (!mTag) return reply;
   const tagPart = mTag[1];
+  const exactBnAt = formatTime12BnAt(tagH, tagM);
   let spoken = normBn(mTag[2]).replace(/["“”]/g, '').trim();
 
+  // ব্র্যাকেটে লেখা ২৪ ঘণ্টার সময় (২১:৫৮ / 21:58) ছেঁটে ফেলা
+  spoken = spoken.replace(/\(\s*[0-9০-৯]{1,2}\s*:\s*[0-9০-৯]{2}\s*\)/g, '').replace(/\s+/g, ' ').trim();
+
+  // ভুলভাবে দুই শব্দে বলা মিনিট ("পঞ্চাশ আট মিনিটে") সরাসরি শুদ্ধ ১২ ঘণ্টায় রূপান্তর
+  const badCompoundRe = new RegExp(
+    normBn('(?:(?:সকাল|ভোর|দুপুর|বিকাল|বিকেল|সন্ধ্যা|সন্ধে|রাত)\\s+)?\\S+(?:টায়|টার|টাতে|টা)\\s+(?:দশ|বিশ|ত্রিশ|তিরিশ|চল্লিশ|চলিস|পঞ্চাশ)\\s+\\S+\\s+মিনিটে?')
+  );
+  if (badCompoundRe.test(spoken)) {
+    spoken = spoken.replace(badCompoundRe, exactBnAt);
+  }
+
   if (sched && sched.kind === 'exact' && /(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/.test(spoken)) {
-    spoken = spoken.replace(/(?:\S+\s+)?(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/, formatTime12BnAt(tagH, tagM));
+    spoken = spoken.replace(/(?:\S+\s+)?(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/, exactBnAt);
   }
 
   const spokenClk = findExplicitClockInText(spoken, timeInfo);
-  if (spokenClk && (spokenClk.hh !== tagH || spokenClk.mm !== tagM)) {
-    const start = spokenClk.index;
-    const end = start + spokenClk.rawMatch.length;
-    if (start >= 0 && end <= spoken.length) {
-      spoken = spoken.slice(0, start) + formatTime12BnAt(tagH, tagM) + spoken.slice(end);
+  if (spokenClk) {
+    if (spokenClk.hh !== tagH || spokenClk.mm !== tagM) {
+      const start = spokenClk.index;
+      const end = start + spokenClk.rawMatch.length;
+      if (start >= 0 && end <= spoken.length) {
+        spoken = spoken.slice(0, start) + exactBnAt + spoken.slice(end);
+      }
+    }
+  } else if (!/(?:মিনিট|ঘণ্টা|ঘন্টা)\s*পর[ে]?/.test(spoken)) {
+    // AI কনফার্মেশনে সময় বলতে ভুলে গেলে ঠিকঠাক বসিয়ে দেওয়া
+    if (/^ঠিক\s*আছে[,\s]*/.test(spoken)) {
+      spoken = spoken.replace(/^ঠিক\s*আছে[,\s]*/, `ঠিক আছে, ${exactBnAt} `);
+    } else {
+      spoken = `ঠিক আছে, ${exactBnAt} ${spoken}`;
     }
   }
 
-  return `${tagPart} ${spoken}`.trim();
+  return `${tagPart} ${spoken.replace(/\s+/g, ' ').trim()}`.trim();
 }
 
 function fixAlarmReminderTimeGuard(reply, heardText, timeInfo) {
@@ -1092,10 +1217,9 @@ function fastInstantSearchQuery(userText, timeInfo) {
 
 async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, trySearchFirst, geminiDeadlineMs, wantJsonMode) {
   const gem429 = [];
-  // ফাস্ট flash-lite আগে (১.৫-২.৫ সেকেন্ডে অডিও প্রসেস করে), ব্যর্থ/429 হলেই কেবল heavy flash
   const models = ['gemini-flash-lite-latest', 'gemini-flash-latest'];
   const toolModes = trySearchFirst ? [true, false] : [false];
-  let lastErr = 'ok';
+  const errParts = [];
 
   for (let i = 0; i < geminiKeys.length; i++) {
     if (Date.now() >= geminiDeadlineMs - 900) break;
@@ -1106,7 +1230,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
       const isLite = model.includes('lite');
       const mTag = isLite ? 'l' : 'f';
       const remBeforeModel = geminiDeadlineMs - Date.now();
-      if (remBeforeModel < 1100) break;
+      if (remBeforeModel < 1000) break;
 
       const parts = wavBuffer
         ? [
@@ -1115,7 +1239,6 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
           ]
         : [{ text: `${sysPrompt}\n\nUser says: ${userText}` }];
 
-      // flash-lite-এ thinkingConfig না পাঠালেই জিরো 400 ও সবচেয়ে ফাস্ট রেসপন্স
       let thinkMode = Object.prototype.hasOwnProperty.call(modelThinkCache, model)
         ? modelThinkCache[model]
         : (isLite ? 3 : 0);
@@ -1125,29 +1248,19 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
 
         for (let attempt = 0; attempt < 4; attempt++) {
           const left = geminiDeadlineMs - Date.now();
-          if (left < 900) break;
+          if (left < 850) break;
 
-          const baseCap = isLite ? (useSearch ? 3600 : 4200) : (useSearch ? 3200 : 3400);
+          const baseCap = isLite ? (useSearch ? 3200 : FLASH_LITE_CAP_MS) : (useSearch ? 3200 : FLASH_CAP_MS);
           const callTimeout = Math.min(baseCap, left);
 
           try {
-            const genCfg = { maxOutputTokens: 950, temperature: 0.15 };
-            if (useJsonMime) {
-              genCfg.responseMimeType = 'application/json';
-            }
-            if (thinkMode === 0) {
-              genCfg.thinkingConfig = { thinkingBudget: 0 };
-            } else if (thinkMode === 1) {
-              genCfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
-            }
+            const genCfg = { maxOutputTokens: 900, temperature: 0.15 };
+            if (useJsonMime) genCfg.responseMimeType = 'application/json';
+            if (thinkMode === 0) genCfg.thinkingConfig = { thinkingBudget: 0 };
+            else if (thinkMode === 1) genCfg.thinkingConfig = { thinkingLevel: 'MINIMAL' };
 
-            const bodyObj = {
-              contents: [{ parts }],
-              generationConfig: genCfg
-            };
-            if (useSearch) {
-              bodyObj.tools = [{ google_search: {} }];
-            }
+            const bodyObj = { contents: [{ parts }], generationConfig: genCfg };
+            if (useSearch) bodyObj.tools = [{ google_search: {} }];
 
             const resp = await fetch(
               `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKeys[i]}`,
@@ -1155,12 +1268,12 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(bodyObj),
-                signal: AbortSignal.timeout(Math.max(1000, callTimeout))
+                signal: AbortSignal.timeout(Math.max(900, callTimeout))
               }
             );
 
             if (resp.status === 429) {
-              lastErr = `${mTag}:429`;
+              errParts.push(`${mTag}${i}:429`);
               if (useSearch) break;
               hitPlain429++;
               break;
@@ -1177,11 +1290,11 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
                 modelThinkCache[model] = thinkMode;
                 continue;
               }
-              lastErr = `${mTag}:${useSearch ? '400g' : '400'}`;
+              errParts.push(`${mTag}${i}:${useSearch ? '400g' : '400'}`);
               break;
             }
             if (!resp.ok) {
-              lastErr = `${mTag}:${resp.status}`;
+              errParts.push(`${mTag}${i}:${resp.status}`);
               break;
             }
 
@@ -1208,11 +1321,11 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
                 lastErr: 'ok'
               };
             }
-            lastErr = `${mTag}:empty`;
+            errParts.push(`${mTag}${i}:empty`);
             break;
           } catch (e) {
             const isTo = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
-            lastErr = `${mTag}:${isTo ? 'to' : 'net'}`;
+            errParts.push(`${mTag}${i}:${isTo ? 'to' : 'net'}`);
             break;
           }
         }
@@ -1222,7 +1335,7 @@ async function askGeminiPrimary(sysPrompt, userText, wavBuffer, geminiKeys, tryS
 
     if (hitPlain429 >= models.length) gem429.push(i);
   }
-  return { rawText: '', gemIdx: -1, gem429, searchSource: 'none', lastErr };
+  return { rawText: '', gemIdx: -1, gem429, searchSource: 'none', lastErr: errParts.join(',') || 'none' };
 }
 
 function cleanWhisperTranscript(txt) {
@@ -1243,7 +1356,7 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
     let hit429 = 0;
     for (const model of models) {
       const left = deadlineMs - Date.now();
-      if (left < 900) break;
+      if (left < 1100) break;
       try {
         const form = new FormData();
         form.append('file', new Blob([cleanWavBuf], { type: 'audio/wav' }), 'audio.wav');
@@ -1252,15 +1365,15 @@ async function transcribeWithGroq(cleanWavBuf, groqKeys, deadlineMs) {
         form.append('temperature', '0');
         form.append(
           'prompt',
-          'ইমবট, রিমাইন্ডার সেট করো, মনে করিয়ে দিও, আমার পড়া আছে, পড়াশোনা, বাইরে যাওয়া লাগবে, ওষুধ খাওয়া, আম্মুকে কল করা, ছয়টা, সাতটা, আটটা, নয়টা, দশটা, এগারোটা, বারোটা, আটাশ, ঊনত্রিশ, ত্রিশ, মিনিটে, মিনিট পরে, পিএম, এএম, সকাল, দুপুর, বিকাল, সন্ধ্যা, রাত, অ্যালার্ম দাও, প্রতিদিন, ফ্লিপ ক্লক, গুড নাইট, টিকট্যাকটো, টাইমার, ফোকাস মোড।'
+          'ইমবট, রিমাইন্ডার সেট করো, মনে করিয়ে দিও, অ্যালার্ম দাও, টাইমার, ফোকাস মোড, ফ্লিপ ক্লক, সকাল, দুপুর, বিকাল, সন্ধ্যা, রাত, মিনিটে, মিনিট পরে, পড়াশোনা, বাইরে যাওয়া, রান্না করা, ওষুধ খাওয়া।'
         );
 
-        const capMs = model === 'whisper-large-v3' ? 2000 : 1200;
+        const capMs = model === 'whisper-large-v3' ? 1900 : 1200;
         const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
           method: 'POST',
           headers: { Authorization: `Bearer ${groqKeys[i]}` },
           body: form,
-          signal: AbortSignal.timeout(Math.min(capMs, Math.max(500, left - 200)))
+          signal: AbortSignal.timeout(Math.min(capMs, Math.max(600, left - 900)))
         });
 
         if (resp.status === 429) {
@@ -1465,10 +1578,6 @@ async function askGroqBackup(sysPrompt, userText, groqKeys, existing429, deadlin
   return { rawText: '', groqIdx: -1, groq429, lastErr };
 }
 
-function groqKeysCountSafe(hdr) {
-  return parseKeys(hdr).length;
-}
-
 async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
@@ -1483,7 +1592,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online',
-        version: '3.8.1',
+        version: '4.0.0',
         dhaka_time: timeInfo.full
       })
     );
@@ -1494,15 +1603,15 @@ async function handler(req, res) {
   }
 
   const startMs = Date.now();
-  const deadlineMs = startMs + 9500;
-  const geminiDeadlineMs = groqKeysCountSafe(req.headers['x-groq-keys']) > 0 ? startMs + 6400 : deadlineMs;
+  const deadlineMs = startMs + TOTAL_DEADLINE_MS;
+  const groqKeys = parseKeys(req.headers['x-groq-keys']);
+  const geminiDeadlineMs = groqKeys.length > 0 ? startMs + GEMINI_BUDGET_MS : deadlineMs - 300;
 
   try {
     const mode = String(req.headers['x-mode'] || 'text').toLowerCase();
     const isAudio = mode === 'audio';
     const supportsDualRem = String(req.headers['x-rem-bn'] || '') === '1';
     const geminiKeys = parseKeys(req.headers['x-gemini-keys']);
-    const groqKeys = parseKeys(req.headers['x-groq-keys']);
     const tavilyKeys = parseKeys(req.headers['x-tavily-keys']);
     const historyText = decodeBase64Header(req.headers['x-history'], 1800);
     const rollingMem = decodeBase64Header(req.headers['x-memory'], 220);
@@ -1517,10 +1626,13 @@ async function handler(req, res) {
 
     const rawBody = await readRawBody(req, isAudio);
     let cleanWav = null;
+    let audioInfo = 'text';
     let userText = '';
 
     if (isAudio) {
-      cleanWav = normalizeToCleanPcmWav(rawBody);
+      const dsp = preprocessAudioToCleanWav(rawBody);
+      cleanWav = dsp.wav;
+      audioInfo = dsp.info;
     } else {
       userText = rawBody.toString('utf8').trim();
     }
@@ -1539,7 +1651,7 @@ async function handler(req, res) {
     let gErr = 'no-key';
     let qErr = 'no-key';
 
-    // ১. ফাস্ট flash-lite প্রাইমারি + স্ট্রিক্ট JSON ইন্টেন্ট ইঞ্জিন
+    // ১. ক্লিন DSP অডিও → Gemini ফাস্ট প্রাইমারি + স্ট্রিক্ট JSON ইন্টেন্ট রিফাইনমেন্ট
     if (geminiKeys.length > 0) {
       const trySearchFirst = isAudio ? false : needsBackupSearch(userText, historyText, rollingMem);
       const useJson = !trySearchFirst;
@@ -1620,7 +1732,7 @@ async function handler(req, res) {
       }
     }
 
-    // ৩. Groq ব্যাকআপ (ফুল whisper-large-v3 + স্ট্রিক্ট JSON)
+    // ৩. Groq ব্যাকআপ (ক্লিন DSP অডিও → Whisper-v3 → স্মার্ট JSON রিফাইনমেন্ট)
     if (!finalReply && groqKeys.length > 0) {
       let sttAttempted = false;
       if (isAudio && !userText && cleanWav) {
@@ -1666,6 +1778,8 @@ async function handler(req, res) {
             mem: rollingMem,
             reply: '[CONFUSED] কথাটা পরিষ্কার শুনতে পাইনি, আরেকবার বলো তো।',
             engine: 'stt-empty',
+            audio: audioInfo,
+            ms: Date.now() - startMs,
             gemIdx,
             groqIdx,
             tavIdx: -1,
@@ -1692,6 +1806,8 @@ async function handler(req, res) {
         mem: finalMem,
         reply: finalReply,
         engine,
+        audio: audioInfo,
+        ms: Date.now() - startMs,
         gemIdx,
         groqIdx,
         tavIdx,
