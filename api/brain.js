@@ -1,4 +1,4 @@
-// IMBOT Cloud Engine v4.1.2 — Pure Gemini (Fast fll-First + Hedged Parallel + 503 Auto-Retry + DSP Filter)
+// IMBOT Cloud Engine v4.1.3 — Pure Gemini Hedged + Full Bangla Intent Prompts + Bulletproof Game/Reminder/Clock Guards
 
 const TOTAL_DEADLINE_MS   = 15500;
 const HEDGE_DELAY_MS      = 2400;
@@ -394,11 +394,11 @@ function buildSystemPrompt(timeInfo, status, searchContext, historyText, rolling
   if (historyText) ctxLines.push(`Recent:\n${historyText}`);
   if (searchContext) ctxLines.push(`LIVE WEB (${timeInfo.dateStr}):\n${searchContext}`);
 
-  const coreRules = `You are IMBOT (ইমবট), a warm Bangladeshi Bangla desktop AI assistant.
+  const coreRules = `You are IMBOT (ইমবট), a warm Bangladeshi Bangla desktop AI robot with built-in device controls and mini-games.
 RULES:
 - BANGLA ONLY (no Hindi/Devanagari). Natural Bangladeshi Bangla ("তুমি/বলো", never "আপনি/বাডি"). Plain spoken text only (no *, #, markdown, or 24h times in reply).
 - Mention creator ("আমাকে আল ইমরান বানিয়েছেন।") ONLY if asked who made you.
-- Listen to FULL audio carefully, especially Bengali numbers and tasks.
+- Listen to FULL audio carefully, especially Bengali numbers, tasks, and built-in game names (note: "Tic-Tac-Toe" may sound like "টিকট্যাকটো/টিক টক টো/টিক টক টুই"; "Rock Paper Scissors" may sound like "রক পেপার সিজার/রকব্যান্ড সিজার").
 - Time: Exact clock -> 24h HH:MM (if AM/PM omitted, pick next occurrence after ${timeInfo.time24}; সকাল/ভোর=AM, দুপুর=12-16, বিকাল/সন্ধ্যা=PM, রাত ১-৪=01-04, রাত ৭-১১=19-23, রাত ১২=00:00). Relative duration ("১০ মিনিট পর") -> add to ${timeInfo.time24}. Vague "একটু পরে" -> intent="CHAT", emotion="CONFUSED", ask exact time. Always speak 12h Bangla time in reply.
 - Reminders: Extract core task only (no "লিখবা/আমার/রিমাইন্ডার/সেট করো"). "oled": Title Case ASCII max 24 chars ("Baire Jaowa", "Porashona", "Ranna"). "bn_voice": clean Bangla phrase max 22 chars ("বাইরে যাওয়া", "পড়াশোনা", "রান্না করা"). Confirm with exact 12h Bangla time + task.
 - Length: 1-2 crisp Bangla sentences (4-7 for stories/poems/riddles).
@@ -407,20 +407,30 @@ ${ctxLines.join('\n')}`;
   if (jsonMode) {
     return `${coreRules}
 
-INTENTS (default "CHAT"):
-- "CHAT" ("emotion": HAPPY|LAUGH|LOVE|SHY|WINK|AMAZED|SHOCKED|CONFUSED|ANGRY|SAD|COOL|HOT|SHIVER|DIZZY)
-- "CLOCK": current time / কয়টা বাজে / সময় কত (speak ${timeInfo.time12Bn})
-- "WEATHER": current weather / ওয়েদার / আবহাওয়া (describe ${status.weather} for ${status.city})
-- "FLIPCLOCK" | "INTRO" | "SLEEP"
-- "REM": ("date":"YYYY-MM-DD"|"DAILY", "time":"HH:MM", "repeat":"ONCE"|"DAILY", "oled", "bn_voice") | "REM_OFF"
-- "ALARM": ("date", "time":"HH:MM", "repeat":"ONCE"|"DAILY") | "ALARM_OFF" | "ALARM_DEL" ("time":"HH:MM")
-- "TIMER": seconds ("val":"60") | "TIMER_OFF"
-- "FOCUS": minutes ("val":"25") | "FOCUS_OFF"
-- "VOL": "UP"|"DOWN"|"MAX"|"LOW" | "BRIGHT": "UP"|"DOWN"|"MAX"|"LOW"|"10".."100"
-- "GAMES" | "GAME_TTT" | "GAME_RPS" | "GAME_DINO" | "GAME_FLAPPY" | "GAME_COIN"
-- "TEXT": scroll ASCII Banglish ("val" max 90 chars)
+INTENTS (ALWAYS pick the matching device/game intent instead of "CHAT" when user requests an action or names a built-in game):
+- "CHAT": normal conversation/Q&A ("emotion": HAPPY|LAUGH|LOVE|SHY|WINK|AMAZED|SHOCKED|CONFUSED|ANGRY|SAD|COOL|HOT|SHIVER|DIZZY)
+- "CLOCK": ask current time / কয়টা বাজে / সময় কত / সময় দেখাও (speak ${timeInfo.time12Bn})
+- "WEATHER": ask current weather / ওয়েদার কেমন / আবহাওয়া দেখাও (describe ${status.weather} for ${status.city})
+- "FLIPCLOCK": open flip clock / ফ্লিপ ক্লক / ডেস্ক ক্লক চালু করো
+- "REM": set reminder / রিমাইন্ডার / মনে করিয়ে দিও ("date":"YYYY-MM-DD"|"DAILY", "time":"HH:MM", "repeat":"ONCE"|"DAILY", "oled", "bn_voice")
+- "REM_OFF": clear/delete all reminders / সব রিমাইন্ডার মুছে দাও বা বন্ধ করো
+- "ALARM": set alarm / অ্যালার্ম সেট করো ("date", "time":"HH:MM", "repeat":"ONCE"|"DAILY")
+- "ALARM_OFF": cancel all alarms | "ALARM_DEL": delete one alarm ("time":"HH:MM")
+- "TIMER": countdown timer in SECONDS ("val":"60") | "TIMER_OFF": stop timer
+- "FOCUS": focus/pomodoro mode in MINUTES ("val":"25") | "FOCUS_OFF": stop focus mode
+- "VOL": volume control / সাউন্ড বাড়াও-কমাও ("val":"UP"|"DOWN"|"MAX"|"LOW")
+- "BRIGHT": brightness control / ব্রাইটনেস বাড়াও-কমাও ("val":"UP"|"DOWN"|"MAX"|"LOW"|"10".."100")
+- "GAMES": open games menu / গেমস মেনু খোলো / গেম খেলব
+- "GAME_TTT": play Tic-Tac-Toe / টিকট্যাকটো / টিক টক টো / টিক টক টুই / কাটাকুটি
+- "GAME_RPS": play Rock Paper Scissors / রক পেপার সিজার / রকব্যান্ড সিজার / পাথর কাগজ কাঁচি
+- "GAME_DINO": play Dino game / ডাইনো গেম / ডাইনোসর গেম
+- "GAME_FLAPPY": play Flappy Bird / ফ্ল্যাপি গেম / ফ্ল্যাপি বার্ড
+- "GAME_COIN": flip a coin / কয়েন টস / টস করো / হেড অর টেইল
+- "INTRO": show intro / তোমার ইন্ট্রো দাও / পরিচয় দেখাও
+- "SLEEP": go to sleep / ঘুমিয়ে যাও / গুড নাইট / শুভ রাত্রি
+- "TEXT": scroll text banner on OLED / স্ক্রিনে লেখো ("val": clean ASCII Banglish max 90 chars)
 
-OUTPUT ONLY ONE JSON OBJECT:
+OUTPUT ONLY ONE VALID JSON OBJECT:
 {"heard":"<Bangla transcript>","mem":"<short English memory max 14 words>","intent":"CHAT","date":"","time":"","repeat":"ONCE","oled":"","bn_voice":"","val":"","emotion":"HAPPY","reply":"<Bangla spoken response without [TAG]>"}`;
   }
 
@@ -752,12 +762,13 @@ function buildCanonicalReplyFromJson(obj, fallbackHeard, prevMem, timeInfo, supp
   const spoken = stripLeadingBrackets(rawReply);
   const intent = String(obj.intent || 'CHAT').trim().toUpperCase();
   const valStr = String(obj.val === undefined || obj.val === null ? '' : obj.val).trim();
+  const valUp = valStr.toUpperCase();
   const dateRaw = String(obj.date || '').trim().toUpperCase();
   const repRaw = String(obj.repeat || 'ONCE').trim().toUpperCase();
 
   let reply = '';
 
-  if (intent === 'REM') {
+  if (intent === 'REM' || intent === 'REMINDER') {
     let tm = parseTimeFieldHHMM(obj.time);
     let dateStr = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? dateRaw : timeInfo.dateStr;
     if (!tm) {
@@ -805,37 +816,36 @@ function buildCanonicalReplyFromJson(obj, fallbackHeard, prevMem, timeInfo, supp
     reply = tm
       ? `[ACT:ALARM:DEL:${pad(tm.hh)}:${pad(tm.mm)}] ${spoken || 'অ্যালার্মটি মুছে দিয়েছি।'}`
       : `[ACT:ALARM:OFF] ${spoken || 'অ্যালার্ম বন্ধ করে দিয়েছি।'}`;
-  } else if (intent === 'TIMER_OFF' || (intent === 'TIMER' && valStr.toUpperCase() === 'OFF')) {
+  } else if (intent === 'TIMER_OFF' || (intent === 'TIMER' && valUp === 'OFF')) {
     reply = `[ACT:TIMER:OFF] ${spoken || 'টাইমার বন্ধ করে দিয়েছি।'}`;
   } else if (intent === 'TIMER') {
     const sec = Math.max(1, Math.min(7200, parseInt(valStr, 10) || 60));
     reply = `[ACT:TIMER:${sec}] ${spoken || 'টাইমার চালু করে দিয়েছি।'}`;
-  } else if (intent === 'FOCUS_OFF' || (intent === 'FOCUS' && valStr.toUpperCase() === 'OFF')) {
+  } else if (intent === 'FOCUS_OFF' || (intent === 'FOCUS' && valUp === 'OFF')) {
     reply = `[ACT:FOCUS:OFF] ${spoken || 'ফোকাস মোড বন্ধ করে দিয়েছি।'}`;
   } else if (intent === 'FOCUS') {
     const mins = Math.max(1, Math.min(180, parseInt(valStr, 10) || 25));
     reply = `[ACT:FOCUS:${mins}] ${spoken || `${enToBnDigits(mins)} মিনিটের ফোকাস মোড চালু করেছি।`}`;
-  } else if (intent === 'VOL') {
-    const v = ['UP', 'DOWN', 'MAX', 'LOW'].includes(valStr.toUpperCase()) ? valStr.toUpperCase() : 'UP';
+  } else if (intent === 'VOL' || intent === 'VOLUME') {
+    const v = ['UP', 'DOWN', 'MAX', 'LOW'].includes(valUp) ? valUp : 'UP';
     reply = `[ACT:VOL:${v}] ${spoken || 'ভলিউম ঠিক করে দিয়েছি।'}`;
-  } else if (intent === 'BRIGHT') {
-    const vu = valStr.toUpperCase();
-    const num = parseInt(vu, 10);
-    const v = ['UP', 'DOWN', 'MAX', 'LOW'].includes(vu)
-      ? vu
+  } else if (intent === 'BRIGHT' || intent === 'BRIGHTNESS') {
+    const num = parseInt(valUp, 10);
+    const v = ['UP', 'DOWN', 'MAX', 'LOW'].includes(valUp)
+      ? valUp
       : (!Number.isNaN(num) ? String(Math.max(10, Math.min(100, num))) : 'UP');
     reply = `[ACT:BRIGHT:${v}] ${spoken || 'ব্রাইটনেস ঠিক করে দিয়েছি।'}`;
-  } else if (intent === 'GAMES') {
+  } else if (intent === 'GAMES' || (intent === 'GAME' && !valUp)) {
     reply = `[ACT:GAMES] ${spoken || 'গেমস মেনু খুলে দিচ্ছি!'}`;
-  } else if (intent === 'GAME_TTT' || (intent === 'GAME' && valStr.toUpperCase() === 'TTT')) {
+  } else if (intent === 'GAME_TTT' || intent === 'TTT' || (intent === 'GAME' && (valUp === 'TTT' || valUp.includes('TIC')))) {
     reply = `[ACT:GAME:TTT] ${spoken || 'চলো টিকট্যাকটো খেলি!'}`;
-  } else if (intent === 'GAME_RPS' || (intent === 'GAME' && valStr.toUpperCase() === 'RPS')) {
+  } else if (intent === 'GAME_RPS' || intent === 'RPS' || (intent === 'GAME' && (valUp === 'RPS' || valUp.includes('ROCK') || valUp.includes('SCISSOR')))) {
     reply = `[ACT:GAME:RPS] ${spoken || 'চলো রক পেপার সিজার খেলি!'}`;
-  } else if (intent === 'GAME_DINO' || (intent === 'GAME' && valStr.toUpperCase() === 'DINO')) {
+  } else if (intent === 'GAME_DINO' || intent === 'DINO' || (intent === 'GAME' && valUp.includes('DINO'))) {
     reply = `[ACT:GAME:DINO] ${spoken || 'ডাইনো গেম চালু করছি!'}`;
-  } else if (intent === 'GAME_FLAPPY' || (intent === 'GAME' && valStr.toUpperCase() === 'FLAPPY')) {
+  } else if (intent === 'GAME_FLAPPY' || intent === 'FLAPPY' || (intent === 'GAME' && valUp.includes('FLAPPY'))) {
     reply = `[ACT:GAME:FLAPPY] ${spoken || 'ফ্ল্যাপি গেম চালু করছি!'}`;
-  } else if (intent === 'GAME_COIN' || (intent === 'GAME' && valStr.toUpperCase() === 'COIN')) {
+  } else if (intent === 'GAME_COIN' || intent === 'COIN' || (intent === 'GAME' && (valUp.includes('COIN') || valUp.includes('TOSS')))) {
     reply = `[ACT:GAME:COIN] ${spoken || 'কয়েন টস করছি!'}`;
   } else if (intent === 'FLIPCLOCK') {
     reply = `[ACT:FLIPCLOCK] ${spoken || 'ফ্লিপ ক্লক চালু করছি।'}`;
@@ -1123,12 +1133,13 @@ function enforceBalancedCommandGuard(reply, heardText, timeInfo, supportsDualRem
   if (!h || r.includes('[ACT:')) return r;
 
   const spoken = stripLeadingBrackets(r);
-  if (/(কয়টা\s*বাজে|কটা\s*বাজে|সময়\s*কত|টাইম\s*কত|সময়টা\s*দেখা|সময়\s*দেখা|ঘড়ি\s*দেখা|what\s*time|current\s*time)/i.test(h) &&
+
+  if (new RegExp(normBn('(কয়টা\\s*বাজে|কটা\\s*বাজে|সময়\\s*কত|টাইম\\s*কত|সময়টা\\s*দেখা|সময়\\s*দেখা|ঘড়ি\\s*দেখা|what\\s*time|current\\s*time)'), 'i').test(h) &&
       !/(রিমাইন্ডার|অ্যালার্ম|এলার্ম|টাইমার|আমেরিকা|লন্ডন|সৌদি|দুবাই|ভারত)/i.test(h)) {
     return `[ACT:CLOCK] ${spoken || `এখন ${timeInfo.time12Bn} বাজে।`}`;
   }
 
-  if (/(ওয়েদার|আবহাওয়া|weather|তাপমাত্রা\s*কত)/i.test(h) &&
+  if (new RegExp(normBn('(ওয়েদার|আবহাওয়া|weather|তাপমাত্রা\\s*কত)'), 'i').test(h) &&
       !/(আমেরিকা|লন্ডন|সৌদি|দুবাই|ভারত|কলকাতা|নিউইয়র্ক|রিমাইন্ডার|অ্যালার্ম|গল্প)/i.test(h)) {
     return `[ACT:WEATHER] ${spoken || 'এখনকার আবহাওয়া দেখাচ্ছি।'}`;
   }
@@ -1136,26 +1147,53 @@ function enforceBalancedCommandGuard(reply, heardText, timeInfo, supportsDualRem
   const nonGameContext = new RegExp(normBn('(ভিডিও|অ্যাপ|আইডি|ফলোয়ার|ট্রেন্ড|ভাইরাল|ইতিহাস|দাম|টাকা|কবে|কোথায়|বিলুপ্ত|ব্যানার|স্ক্রিনে\\s*লেখ|গল্প|ধাঁধা|video|tiktok\\s*app|account|history|price)'), 'i');
   if (nonGameContext.test(h)) return r;
 
+  const questionRe = new RegExp(normBn('(কী|কি|কেন|কিভাবে|কীভাবে|কত|কবে|কোথায়|কারা|কে\\s*বানিয়েছে|নিয়ম)'), 'i');
   const playVerb = /(খেলব|খেলি|খেলো|খেলতে|খেল|চালু|শুরু|ওপেন|খুলো|খোলো|play|start|open|launch)/i;
 
-  if (/(টিক\s*ট্যাক|টিকট্যাক|টিক\s*টক\s*ট[োক]|টিকটক\s*ট[োক]|কাটাকুটি|tic\s*tac)/i.test(h) && playVerb.test(h)) {
-    return '[ACT:GAME:TTT] চলো টিকট্যাকটো খেলি!';
+  if (!questionRe.test(h)) {
+    if (/(টিক\s*ট্যাক|টিকট্যাক|টিক\s*টক\s*ট[োুূে]|টিকটক\s*ট[োুূে]|কাটাকুটি|tic\s*tac)/i.test(h) ||
+        (/(টিক\s*টক|টিকটক)/i.test(h) && playVerb.test(h))) {
+      return '[ACT:GAME:TTT] চলো টিকট্যাকটো খেলি!';
+    }
+    if (/(রক\s*পেপার|রক.{0,14}সিজ[াো]?র|পেপার.{0,10}সিজ[াো]?র|পাথর\s*কাগজ|কাগজ\s*পাথর|rock\s*paper|rock.{0,14}scissor|paper.{0,10}scissor)/i.test(h)) {
+      return '[ACT:GAME:RPS] চলো রক পেপার সিজার খেলি!';
+    }
+    if (/(ডাইনো|ডাইনোসর|dino)/i.test(h) && (playVerb.test(h) || /(গেম|game)/i.test(h) || /^(?:ডাইনো|dino)\s*$/i.test(h))) {
+      return '[ACT:GAME:DINO] ডাইনো গেম চালু করছি!';
+    }
+    if (/(ফ্ল্যাপি|ফ্লাপি|flappy)/i.test(h)) {
+      return '[ACT:GAME:FLAPPY] ফ্ল্যাপি গেম চালু করছি!';
+    }
+    if (new RegExp(normBn('(কয়েন\\s*টস|কয়েন\\s*ফ্লিপ|টস\\s*কর|টস\\s*হোক|coin\\s*toss|flip\\s*a?\\s*coin|হেড\\s*(?:না|অর|or|নাকি)\\s*টেইল)'), 'i').test(h)) {
+      return '[ACT:GAME:COIN] কয়েন টস করছি!';
+    }
   }
-  if (/(রক\s*পেপার|পাথর\s*কাগজ|rock\s*paper)/i.test(h) && playVerb.test(h)) {
-    return '[ACT:GAME:RPS] চলো রক পেপার সিজার খেলি!';
-  }
-  if (/(ডাইনো|ডাইনোসর|dino)/i.test(h) && /(খেলব|খেলি|খেলো|গেম|চালু|শুরু|ওপেন|play|game|start)/i.test(h) && !/(কী|কি|কেন|কিভাবে)/i.test(h)) {
-    return '[ACT:GAME:DINO] ডাইনো গেম চালু করছি!';
-  }
-  if (/(ফ্ল্যাপি|flappy)/i.test(h) && playVerb.test(h)) {
-    return '[ACT:GAME:FLAPPY] ফ্ল্যাপি গেম চালু করছি!';
-  }
-  if (new RegExp(normBn('(কয়েন\\s*টস|টস\\s*কর|coin\\s*toss|flip\\s*a?\\s*coin|হেড\\s*(না|অর|or)\\s*টেইল)'), 'i').test(h) && !/(কী|কি|কেন|কত)/i.test(h)) {
-    return '[ACT:GAME:COIN] কয়েন টস করছি!';
-  }
-  if (new RegExp(normBn('(গেম\\s*মেনু|গেমস\\s*মেনু|গেম\\s*খেল|গেমস\\s*খেল|গেম\\s*চালু|গেমস\\s*চালু|গেম\\s*ওপেন|open\\s*games|play\\s*a?\\s*game)'), 'i').test(h) &&
-      !new RegExp(normBn('(কোন|কী|কি|কয়টা|আছে|নাম)'), 'i').test(h)) {
+
+  if (new RegExp(normBn('(গেমস?\\s*(?:মেনু|লিস্ট|খেল|চালু|শুরু|ওপেন|খুল|খোল|দেখা)|(?:চলো|চল)\\s*গেমস?\\s*খেল|open\\s*games?|games?\\s*menu|play\\s*a?\\s*game)'), 'i').test(h) &&
+      !new RegExp(normBn('(কোন|কী|কি|কয়টা|কতগুলো|আছে|নাম)'), 'i').test(h)) {
     return '[ACT:GAMES] গেমস মেনু খুলে দিচ্ছি!';
+  }
+
+  // রিমাইন্ডার বা অ্যালার্ম কমান্ডে সময় থাকলে কিন্তু Gemini ট্যাগ মিস করলে সেফটি ফলব্যাক
+  const negAction = new RegExp(normBn('(মুছে|ডিলিট|বন্ধ|ক্যান্সেল|বাতিল|অফ|কয়টা|কী\\s*কী|আছে|কেন|delete|clear|cancel|off)'), 'i');
+  if (!negAction.test(h)) {
+    const sched = parseExactOrOffsetSchedule(h, timeInfo);
+    if (sched) {
+      const isDaily = /(প্রতিদিন|রোজ|ডেইলি|daily|every\s*day)/i.test(h);
+      const dPart = isDaily ? 'DAILY' : sched.dateStr;
+      if (new RegExp(normBn('(রিমাইন্ডার|মনে\\s*করিয়ে\\s*দিও|মনে\\s*করে\\s*দিও|reminder)'), 'i').test(h)) {
+        const tag = supportsDualRem
+          ? `[ACT:REM:${dPart}:${sched.time24}:Reminder|রিমাইন্ডার]`
+          : `[ACT:REM:${dPart}:${sched.time24}:Reminder]`;
+        return syncSpokenTimeWithTag(`${tag} ${spoken || `ঠিক আছে, ${formatTime12BnAt(sched.hh, sched.mm)} রিমাইন্ডার সেট করে দিয়েছি।`}`, sched.hh, sched.mm, sched, timeInfo);
+      }
+      if (/(অ্যালার্ম|এলার্ম|alarm)/i.test(h)) {
+        const tag = isDaily
+          ? `[ACT:ALARM:DAILY:${sched.time24}:DAILY]`
+          : `[ACT:ALARM:${sched.dateStr}:${sched.time24}:ONCE]`;
+        return syncSpokenTimeWithTag(`${tag} ${spoken || `ঠিক আছে, ${formatTime12BnAt(sched.hh, sched.mm)} অ্যালার্ম সেট করে দিয়েছি।`}`, sched.hh, sched.mm, sched, timeInfo);
+      }
+    }
   }
 
   return r;
@@ -1167,7 +1205,7 @@ const LIVE_TRIGGERS = new RegExp(
 );
 
 const SKIP_LOCAL_RE = new RegExp(
-  normBn('(অ্যালার্ম|এলার্ম|alarm|রিমাইন্ডার|reminder|মনে\\s*করিয়ে|মিনিট|মিনিটে|ঘণ্টা|ঘন্টা|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|ফ্লিপ\\s*ক্লক|ফিলিপ\\s*ক্লক|ডেস্ক\\s*ক্লক|ডেক্স\\s*ক্লক|flip\\s*clock|desk\\s*clock|সময়\\s*কত|কয়টা\\s*বাজে|ওয়েদার|আবহাওয়া|weather|গেম|game|টিকট্যাক|টিকটক\\s*ট|কাটাকুটি|রক\\s*পেপার|ডাইনো|ফ্ল্যাপি|কয়েন|ঘুমা|গুড\\s*নাইট|শুভ\\s*রাত্রি|good\\s*night|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|কবিতা|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার|ওলেট)'),
+  normBn('(অ্যালার্ম|এলার্ম|alarm|রিমাইন্ডার|reminder|মনে\\s*করিয়ে|মিনিট|মিনিটে|ঘণ্টা|ঘন্টা|টাইমার|timer|ফোকাস|focus|ভলিউম|volume|ব্রাইটনেস|brightness|ফ্লিপ\\s*ক্লক|ফিলিপ\\s*ক্লক|ডেস্ক\\s*ক্লক|ডেক্স\\s*ক্লক|flip\\s*clock|desk\\s*clock|সময়\\s*কত|কয়টা\\s*বাজে|ওয়েদার|আবহাওয়া|weather|গেম|game|টিকট্যাক|টিক\\s*টক\\s*ট|টিকটক\\s*ট|কাটাকুটি|রক\\s*পেপার|রক.{0,14}সিজ|ডাইনো|ফ্ল্যাপি|কয়েন|ঘুমা|গুড\\s*নাইট|শুভ\\s*রাত্রি|good\\s*night|sleep|ইন্ট্রো|intro|তোমার নাম|কে বানিয়েছে|বানাইছে|নির্মাতা|ধাঁধা|গল্প|কবিতা|জোকস|কৌতুক|স্ক্রিনে লেখ|ব্যানার|ওলেট)'),
   'i'
 );
 
@@ -1556,7 +1594,7 @@ async function handler(req, res) {
       JSON.stringify({
         ok: true,
         status: 'IMBOT Online (Pure Gemini Hedged)',
-        version: '4.1.2',
+        version: '4.1.3',
         dhaka_time: timeInfo.full
       })
     );
